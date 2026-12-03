@@ -1,7 +1,7 @@
-﻿import { useAuth } from "../context/AuthContext.js";
+import { useAuth } from "../context/AuthContext.js";
 import { Settings, LogOut, KeyRound } from "lucide-react";
-import sciaiMark from "../assets/sciai-mark.png";
-import React, { useMemo, useState } from "react";
+const sciaiMark = new URL("../assets/sciai-mark.png", import.meta.url).href;
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BRAND } from "../brand.js";
 import { Project } from "../types.js";
 import {
@@ -17,7 +17,6 @@ import {
   Flame,
   Search,
   X,
-  Compass,
   LineChart,
   Layers,
   ShieldCheck,
@@ -50,6 +49,7 @@ export type NavTab =
 export interface NavItem {
   id: NavTab;
   label: string;
+  section: "workspace" | "studios" | "intelligence";
   icon: React.ReactNode;
   description?: string;
 }
@@ -58,76 +58,101 @@ const NAV_ITEMS: NavItem[] = [
   {
     id: "overview",
     label: "Overview",
+    section: "workspace",
     icon: <LayoutDashboard className="h-4 w-4" />,
     description: "Cockpit & KPIs",
   },
   {
     id: "corpus-pipeline",
     label: "Dataset & Corpus Pipeline",
+    section: "workspace",
     icon: <Layers className="h-4 w-4 text-emerald-600" />,
     description: "Unified 4-Step Dataset Studio",
   },
   {
     id: "descriptive",
     label: "Descriptive & Entity Analytics",
+    section: "studios",
     icon: <LineChart className="h-4 w-4 text-purple-600" />,
     description: "Macro Trends, Grants, Lotka & Bradford",
   },
   {
     id: "thematic",
     label: "Thematic Evolution",
+    section: "studios",
     icon: <GitBranch className="h-4 w-4 text-purple-600" />,
     description: "Time Slicing & River Flows",
   },
   {
     id: "frontier",
     label: "Dynamics & Frontiers",
+    section: "studios",
     icon: <Flame className="h-4 w-4 text-rose-600" />,
     description: "Bursts & Sleeping Beauties",
   },
   {
     id: "historical",
     label: "HistCite & RPYS",
+    section: "studios",
     icon: <History className="h-4 w-4 text-amber-600" />,
     description: "Genealogy & Spectroscopy",
   },
   {
     id: "collaboration",
     label: "Network Analysis",
+    section: "studios",
     icon: <Share2 className="h-4 w-4 text-sky-500" />,
     description: "VOSviewer Graphs",
   },
   {
     id: "ml",
     label: "Machine Learning",
+    section: "studios",
     icon: <BrainCircuit className="h-4 w-4 text-emerald-600" />,
     description: "K-Means, LDA & Prediction",
   },
   {
     id: "benchmark",
     label: "Benchmarking",
+    section: "studios",
     icon: <Scale className="h-4 w-4 text-indigo-600" />,
     description: "Biblium Cross-Validation",
   },
   {
-    id: "powerbi",
-    label: "Power BI Connector",
-    icon: <BarChart3 className="h-4 w-4 text-amber-500" />,
-    description: "Governed Research Exports",
+    id: "ai",
+    label: "AI Research Assistance",
+    section: "intelligence",
+    icon: <Sparkles className="h-4 w-4 text-amber-500" />,
+    description: "Question-driven research intelligence",
   },
   {
     id: "reports",
-    label: "AI & Executive Reports",
+    label: "Executive Reports",
+    section: "intelligence",
     icon: <FileText className="h-4 w-4 text-rose-500" />,
     description: "Synthesis, Dossiers & Exports",
   },
   {
+    id: "powerbi",
+    label: "Power BI Connector",
+    section: "intelligence",
+    icon: <BarChart3 className="h-4 w-4 text-amber-500" />,
+    description: "Governed Research Exports",
+  },
+  {
     id: "admin",
     label: "User Administration",
+    section: "intelligence",
     icon: <ShieldCheck className="h-4 w-4 text-ink-secondary" />,
     description: "Admin-only account management",
   },
 ];
+
+const SECTION_LABELS: Record<NavItem["section"], string> = {
+  workspace: "WORKSPACE",
+  studios: "RESEARCH STUDIOS",
+  intelligence: "INTELLIGENCE & OUTPUTS",
+};
 
 interface Props {
   isAdmin?: boolean;
@@ -136,6 +161,7 @@ interface Props {
   project?: Project;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
+  onRequestPasswordChange?: () => void;
 }
 
 function BrandMark() {
@@ -154,14 +180,27 @@ export function Sidebar({
   isAdmin = false,
   activeTab,
   onChangeTab,
-  project,
   mobileOpen,
   onCloseMobile,
+  onRequestPasswordChange,
 }: Props) {
-  const { user, logout, requestPasswordChange } = useAuth();
-  const [profileMenuOpen, setProfileMenuOpen] = React.useState(false);
+  const { user, logout } = useAuth();
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const displayName = React.useMemo(() => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const displayName = useMemo(() => {
     const rawEmail = user?.email || "sajjad.mohammadian@gmail.com";
     const localPart = rawEmail.split("@")[0] || "Researcher";
     return localPart
@@ -169,14 +208,13 @@ export function Sidebar({
       .replace(/\b\w/g, (c) => c.toUpperCase());
   }, [user?.email]);
 
-  const initials = React.useMemo(() => {
+  const initials = useMemo(() => {
     const parts = displayName.trim().split(/\s+/);
     if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
     return displayName.slice(0, 2).toUpperCase();
   }, [displayName]);
 
   const roleSubtitle = user?.role === "admin" ? "Administrator" : "Researcher";
-  const [searchQuery, setSearchQuery] = useState("");
 
   const filteredItems = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -192,6 +230,17 @@ export function Sidebar({
     });
   }, [searchQuery, isAdmin]);
 
+  const groupedSections = useMemo(() => {
+    const order: NavItem["section"][] = ["workspace", "studios", "intelligence"];
+    return order
+      .map((section) => ({
+        section,
+        title: SECTION_LABELS[section],
+        items: filteredItems.filter((item) => item.section === section),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [filteredItems]);
+
   const handleSelectTab = (tab: NavTab) => {
     onChangeTab(tab);
     if (onCloseMobile) {
@@ -201,7 +250,6 @@ export function Sidebar({
 
   const content = (
     <div className="flex h-full flex-col bg-surface-canvas">
-      {/* Brand Header */}
       <div className="flex h-16 items-center justify-between border-b border-border-default bg-surface-subtle/80 px-5">
         <div className="flex items-center gap-3">
           <BrandMark />
@@ -230,18 +278,18 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Studio Filter Search */}
       <div className="border-b border-border-subtle px-3 pb-2.5 pt-3">
         <div className="relative flex items-center">
           <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-ink-subtle" />
           <input
+            ref={searchInputRef}
             type="text"
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Filter studios & tools..."
-            className="w-full rounded-lg border border-border-default bg-surface-subtle py-1.5 pl-8 pr-7 text-xs text-ink-primary placeholder:text-ink-subtle transition-colors focus:border-brand-500 focus:bg-surface-canvas focus:outline-none"
+            placeholder="Find a studio..."
+            className="w-full rounded-lg border border-border-default bg-surface-subtle py-1.5 pl-8 pr-11 text-xs text-ink-primary placeholder:text-ink-subtle transition-colors focus:border-brand-500 focus:bg-surface-canvas focus:outline-none"
           />
-          {searchQuery && (
+          {searchQuery ? (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
@@ -250,64 +298,60 @@ export function Sidebar({
             >
               <X className="h-3 w-3" />
             </button>
+          ) : (
+            <kbd className="pointer-events-none absolute right-2 rounded border border-border-default bg-surface-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+              ?K
+            </kbd>
           )}
         </div>
-
-        {searchQuery && (
-          <div className="mt-1.5 flex items-center justify-between px-1 text-[10px] text-ink-muted">
-            <span className="tabular-metrics">
-              {filteredItems.length} {filteredItems.length === 1 ? "match" : "matches"} found
-            </span>
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="text-[10px] font-semibold text-brand-500 hover:underline cursor-pointer"
-            >
-              Reset
-            </button>
-          </div>
-        )}
       </div>
 
-      {/* Navigation List */}
       <nav className="flex-1 overflow-y-auto px-3 py-3" aria-label="Main navigation">
-        {filteredItems.length === 0 ? (
+        {groupedSections.length === 0 ? (
           <div className="px-2 py-8 text-center text-xs text-ink-subtle">
             No matching studios for "{searchQuery}"
           </div>
         ) : (
-          <div className="space-y-0.5">
-            {filteredItems.map((item) => {
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleSelectTab(item.id)}
-                  title={item.description}
-                  aria-current={isActive ? "page" : undefined}
-                  className={
-                    isActive
-                      ? "flex w-full items-center rounded-xl border border-brand-600/20 bg-brand-500 px-2.5 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors cursor-pointer"
-                      : "flex w-full items-center rounded-xl px-2.5 py-2.5 text-xs font-semibold text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary cursor-pointer"
-                  }
-                >
-                  <span
-                    className={`mr-2.5 flex shrink-0 items-center justify-center ${
-                      isActive ? "[&>svg]:text-white!" : ""
-                    }`}
-                  >
-                    {item.icon}
-                  </span>
-                  <span className="min-w-0 truncate text-left">{item.label}</span>
-                </button>
-              );
-            })}
+          <div className="space-y-4">
+            {groupedSections.map((group) => (
+              <div key={group.section}>
+                <div className="mb-1.5 px-2.5 text-[10px] font-bold tracking-wider text-ink-subtle">
+                  {group.title}
+                </div>
+                <div className="space-y-0.5">
+                  {group.items.map((item) => {
+                    const isActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectTab(item.id)}
+                        title={item.description}
+                        aria-current={isActive ? "page" : undefined}
+                        className={
+                          isActive
+                            ? "flex w-full items-center rounded-xl border border-brand-600/20 bg-brand-500 px-2.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors cursor-pointer"
+                            : "flex w-full items-center rounded-xl px-2.5 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary cursor-pointer"
+                        }
+                      >
+                        <span
+                          className={`mr-2.5 flex shrink-0 items-center justify-center ${
+                            isActive ? "[&>svg]:text-white!" : ""
+                          }`}
+                        >
+                          {item.icon}
+                        </span>
+                        <span className="min-w-0 truncate text-left">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </nav>
 
-      {/* Gemini-Style Bottom-Left User Profile & Settings Footer */}
       <div className="relative border-t border-border-default p-3">
         {profileMenuOpen && (
           <div className="absolute bottom-full left-3 right-3 mb-2 rounded-2xl border border-border-default bg-surface-canvas p-1.5 shadow-elevated">
@@ -325,8 +369,7 @@ export function Sidebar({
                 type="button"
                 onClick={() => {
                   setProfileMenuOpen(false);
-                  onChangeTab("admin");
-                  onCloseMobile();
+                  handleSelectTab("admin");
                 }}
                 className="mt-1 flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary"
               >
@@ -335,12 +378,12 @@ export function Sidebar({
               </button>
             )}
 
-            {requestPasswordChange && (
+            {onRequestPasswordChange && (
               <button
                 type="button"
                 onClick={() => {
                   setProfileMenuOpen(false);
-                  requestPasswordChange();
+                  onRequestPasswordChange();
                 }}
                 className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary"
               >
@@ -367,12 +410,10 @@ export function Sidebar({
 
         <div className="flex items-center justify-between gap-2.5 rounded-2xl px-2 py-2 transition-colors hover:bg-surface-subtle">
           <div className="flex min-w-0 items-center gap-3">
-            {/* Circular Avatar */}
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-500 text-xs font-bold text-white ring-2 ring-brand-500/20">
               {initials}
             </div>
 
-            {/* Name & Role Subtitle */}
             <div className="min-w-0 leading-tight">
               <div className="truncate text-sm font-semibold text-ink-primary">
                 {displayName}
@@ -383,7 +424,6 @@ export function Sidebar({
             </div>
           </div>
 
-          {/* Settings Gear Button */}
           <button
             type="button"
             onClick={() => setProfileMenuOpen((v) => !v)}

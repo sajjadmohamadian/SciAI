@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import * as d3 from "d3";
 import {
   Share2,
@@ -1036,12 +1036,13 @@ export function NetworkStudio({
       const typeStr = typeof targetType === "string" ? targetType : networkType;
       let svgString: string;
       const targetConfig = ALL_16_NETWORKS.find((c) => c.id === typeStr);
+      const requestedCategory: NetworkCategory = targetConfig?.id ?? networkType;
       const networkTitle = targetConfig?.label || (typeof typeStr === "string" ? typeStr.replace(/_/g, " ").toUpperCase() : "NETWORK GRAPH");
 
       if (!customReport && typeStr === networkType && svgRef.current) {
         svgString = new XMLSerializer().serializeToString(svgRef.current);
       } else {
-        const reportToUse = customReport || (typeStr === networkType ? networkReport : computeNetworkData(currentRecords, typeStr, maxNodes, minWeight, clusteringAlgorithm, clusterCount, normalization));
+        const reportToUse = customReport || (typeStr === networkType ? networkReport : computeNetworkData(currentRecords, requestedCategory ?? networkType, maxNodes, minWeight, clusteringAlgorithm, clusterCount, normalization));
         svgString = renderSvgForReport(reportToUse);
       }
 
@@ -2458,10 +2459,10 @@ undefined
         const era2Ids = new Set(era2Nodes.map((n) => n.id));
 
         const era1Links = networkReport.links.filter(
-          (l) => era1Ids.has(l.source?.id || l.source) && era1Ids.has(l.target?.id || l.target)
+          (l) => era1Ids.has((typeof l.source === "string" ? l.source : l.source.id)) && era1Ids.has((typeof l.target === "string" ? l.target : l.target.id))
         );
         const era2Links = networkReport.links.filter(
-          (l) => era2Ids.has(l.source?.id || l.source) && era2Ids.has(l.target?.id || l.target)
+          (l) => era2Ids.has((typeof l.source === "string" ? l.source : l.source.id)) && era2Ids.has((typeof l.target === "string" ? l.target : l.target.id))
         );
 
         const dens1 = era1Nodes.length > 1
@@ -2476,20 +2477,20 @@ undefined
           const topN = nodesList.slice(0, 35);
           const topSet = new Set(topN.map((n) => n.id));
           const validLinks = linksList.filter(
-            (l) => topSet.has(l.source?.id || l.source) && topSet.has(l.target?.id || l.target)
+            (l) => topSet.has((typeof l.source === "string" ? l.source : l.source.id)) && topSet.has((typeof l.target === "string" ? l.target : l.target.id))
           );
           const positioned = topN.map((n, idx) => {
             const angle = (idx / Math.max(1, topN.length)) * 2 * Math.PI;
             const radius = 55 + ((idx * 37) % 115);
             return { ...n, px: W / 2 + Math.cos(angle) * radius, py: H / 2 + Math.sin(angle) * radius };
           });
-          const posMap = new Map(positioned.map((n) => [n.id, n]));
+          const posMap = new Map<string, (typeof positioned)[number]>(positioned.map((n) => [String(n.id), n] as const));
 
           return (
             <svg viewBox={`0 0 ${W} ${H}`} className="h-[380px] w-full bg-surface-subtle/50">
               {validLinks.map((l, idx) => {
-                const s = posMap.get(l.source?.id || l.source);
-                const t = posMap.get(l.target?.id || l.target);
+                const s = posMap.get((typeof l.source === "string" ? l.source : l.source.id));
+                const t = posMap.get((typeof l.target === "string" ? l.target : l.target.id));
                 if (!s || !t) return null;
                 return (
                   <line

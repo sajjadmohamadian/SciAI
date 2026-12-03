@@ -12,7 +12,7 @@ import {
   FileText,
   Filter,
 } from "lucide-react";
-import { apiJson, getApiErrorMessage } from "../utils/apiClient.js";
+import { apiJson, apiRequest, getApiErrorMessage } from "../utils/apiClient.js";
 import { AlertBanner, Button, Card } from "./CommonUI.js";
 import { useAuth } from "../context/AuthContext.js";
 
@@ -77,7 +77,7 @@ export function OrcidImporter({ onDatasetCreated }: Props) {
     setProfile(null);
 
     try {
-      const data = await apiJson<{ success: boolean; profile: OrcidProfileData }>(
+      const data = await apiRequest<{ success: boolean; profile: OrcidProfileData }>(
         `/api/orcid/profile/${encodeURIComponent(cleaned)}?enrich=${enrichOpenAlex ? "true" : "false"}`
       );
       setProfile(data.profile);
@@ -105,7 +105,7 @@ export function OrcidImporter({ onDatasetCreated }: Props) {
         dataset: { id: string; name: string };
         documents_count: number;
       }>("/api/orcid/import", {
-        orcid: (profile?.orcid || orcid || "").trim(),
+        orcid: profile.orcid.trim(),
         enrich_openalex: enrichOpenAlex,
         dataset_name: customDatasetName.trim() || undefined,
         put_codes: Array.from(selectedPutCodes),

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+﻿import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   ThematicEvolutionOutput,
   ThematicThemeNode,
@@ -964,16 +964,16 @@ export function ThematicEvolutionStudio({
                         </div>
                         <div className="tabular-metrics mt-0.5 flex items-center justify-center gap-2 text-[10px] text-ink-muted">
                           <span>{p.docCount} documents</span>
-                          <span>•</span>
+                          <span>â€¢</span>
                           <span>{p.themeCount} themes</span>
                         </div>
                         {p.stabilityWithNext !== undefined && (
                           <div className="tabular-metrics mt-1.5 border-t border-border-subtle pt-1 text-[9px] font-bold text-ink-secondary">
-                            Stability → P{idx + 2}:{" "}
+                            Stability â†’ P{idx + 2}:{" "}
                             <span className="font-mono text-brand-600">
                               {(p.stabilityWithNext * 100).toFixed(0)}
                           {p.stabilityWithNext === undefined && (
-                            <div className="mt-1 text-[10px] text-ink-muted font-medium">Terminal Epoch • Active Frontier</div>
+                            <div className="mt-1 text-[10px] text-ink-muted font-medium">Terminal Epoch â€¢ Active Frontier</div>
                           )}%
                             </span>
                           </div>
@@ -1067,7 +1067,7 @@ export function ThematicEvolutionStudio({
                               onMouseLeave={() => setHoveredLinkId(null)}
                             >
                               <title>
-                                {`${link.sourceThemeName} → ${link.targetThemeName} (Inclusion: ${link.inclusionIndex})\nShared: ${link.sharedKeywords.join(", ")}`}
+                                {`${link.sourceThemeName} â†’ ${link.targetThemeName} (Inclusion: ${link.inclusionIndex})\nShared: ${link.sharedKeywords.join(", ")}`}
                               </title>
                             </path>
                           );
@@ -1177,7 +1177,7 @@ export function ThematicEvolutionStudio({
 
                                     <div className="tabular-metrics flex items-center justify-between text-[9px] font-semibold text-ink-muted">
                                       <span className="truncate">
-                                        {node.docCount} docs •{" "}
+                                        {node.docCount} docs â€¢{" "}
                                         {node.totalCitations} cits
                                       </span>
                                       <span className="font-mono text-[8px] text-brand-600">
@@ -1208,7 +1208,7 @@ export function ThematicEvolutionStudio({
                     <div className="flex items-start justify-between gap-2 border-b border-border-subtle pb-3">
                       <div>
                         <div className="sciai-kicker text-[10px]! text-brand-500!">
-                          Theme Inspector • {selectedNode.periodLabel}
+                          Theme Inspector â€¢ {selectedNode.periodLabel}
                         </div>
                         <h2 className="mt-0.5 text-lg font-black text-ink-primary">
                           {selectedNode.name}
@@ -1492,9 +1492,9 @@ export function ThematicEvolutionStudio({
                   </p>
                   <ul className="list-inside list-disc space-y-1 font-mono text-[10px] text-ink-muted">
                     <li>
-                      {"Inclusion(T_i, T_j) = |T_i ∩ T_j| / min(|T_i|, |T_j|)"}
+                      {"Inclusion(T_i, T_j) = |T_i âˆ© T_j| / min(|T_i|, |T_j|)"}
                     </li>
-                    <li>{"Stability = Σ|T_i ∩ T_j| / |K_1 ∪ K_2|"}</li>
+                    <li>{"Stability = Î£|T_i âˆ© T_j| / |K_1 âˆª K_2|"}</li>
                   </ul>
                 </div>
               </div>
@@ -1623,12 +1623,12 @@ export function ThematicEvolutionStudio({
                   Callon&apos;s Strategic Quadrant Migration across Time
                 </h2>
                 <p className="text-xs text-ink-muted">
-                  Observe how concepts transition from Emerging (Q3) → Motor (Q1)
-                  → Basic (Q4) as scientific maturity advances.
+                  Observe how concepts transition from Emerging (Q3) â†’ Motor (Q1)
+                  â†’ Basic (Q4) as scientific maturity advances.
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-border-default bg-surface-subtle/40 p-4"><div className="mb-3 flex items-center justify-between"><span className="text-xs font-bold text-ink-primary">2D Callon Strategic Map (Centrality vs. Density)</span><span className="text-[11px] text-ink-muted">Bubble size = Document count • Click node to inspect</span></div><svg viewBox="0 0 760 360" className="h-80 w-full rounded-xl border border-border-default bg-surface-canvas"><line x1="380" y1="20" x2="380" y2="340" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="5,5" /><line x1="40" y1="180" x2="720" y2="180" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="5,5" /><text x="710" y="36" textAnchor="end" className="fill-emerald-700 text-[10px] font-bold">Q1: MOTOR THEMES (High C, High D)</text><text x="50" y="36" textAnchor="start" className="fill-indigo-700 text-[10px] font-bold">Q2: NICHE THEMES (Low C, High D)</text><text x="50" y="330" textAnchor="start" className="fill-amber-700 text-[10px] font-bold">Q3: EMERGING / DECLINING (Low C, Low D)</text><text x="710" y="330" textAnchor="end" className="fill-sky-700 text-[10px] font-bold">Q4: BASIC / TRANSVERSAL (High C, Low D)</text><text x="380" y="354" textAnchor="middle" className="fill-slate-500 text-[10px] font-semibold">CALLON CENTRALITY (External Cohesion) →</text><text x="16" y="180" textAnchor="middle" transform="rotate(-90 16 180)" className="fill-slate-500 text-[10px] font-semibold">CALLON DENSITY (Internal Cohesion) →</text>{(() => { const maxC = Math.max(1, ...data.nodes.map((x) => x.centrality || 0)); const maxD = Math.max(1, ...data.nodes.map((x) => x.density || 0)); return data.nodes.map((n) => { const cx = 65 + ((n.centrality || 0) / maxC) * 630; const cy = 315 - ((n.density || 0) / maxD) * 270; const r = Math.min(26, Math.max(8, 6 + Math.sqrt(n.docCount || 1) * 2.5)); const fill = n.quadrantCode === "Q1" ? "#0D9488" : n.quadrantCode === "Q2" ? "#6366F1" : n.quadrantCode === "Q3" ? "#D97706" : "#315C7C"; return (<g key={n.id} className="cursor-pointer" onClick={() => { setSelectedNodeId(n.id); setActiveSubTab("sankey"); }}><circle cx={cx} cy={cy} r={r} fill={fill} fillOpacity="0.22" stroke={fill} strokeWidth="2" /><text x={cx} y={cy + 3} textAnchor="middle" className="fill-slate-800 text-[9px] font-bold">{(n.name || n.label || "").slice(0, 18)} ({n.periodLabel})</text><title>{n.name || n.label} | {n.periodLabel} | Docs: {n.docCount} | C: {n.centrality} | D: {n.density}</title></g>); }); })()}</svg></div>
+              <div className="rounded-2xl border border-border-default bg-surface-subtle/40 p-4"><div className="mb-3 flex items-center justify-between"><span className="text-xs font-bold text-ink-primary">2D Callon Strategic Map (Centrality vs. Density)</span><span className="text-[11px] text-ink-muted">Bubble size = Document count â€¢ Click node to inspect</span></div><svg viewBox="0 0 760 360" className="h-80 w-full rounded-xl border border-border-default bg-surface-canvas"><line x1="380" y1="20" x2="380" y2="340" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="5,5" /><line x1="40" y1="180" x2="720" y2="180" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="5,5" /><text x="710" y="36" textAnchor="end" className="fill-emerald-700 text-[10px] font-bold">Q1: MOTOR THEMES (High C, High D)</text><text x="50" y="36" textAnchor="start" className="fill-indigo-700 text-[10px] font-bold">Q2: NICHE THEMES (Low C, High D)</text><text x="50" y="330" textAnchor="start" className="fill-amber-700 text-[10px] font-bold">Q3: EMERGING / DECLINING (Low C, Low D)</text><text x="710" y="330" textAnchor="end" className="fill-sky-700 text-[10px] font-bold">Q4: BASIC / TRANSVERSAL (High C, Low D)</text><text x="380" y="354" textAnchor="middle" className="fill-slate-500 text-[10px] font-semibold">CALLON CENTRALITY (External Cohesion) â†’</text><text x="16" y="180" textAnchor="middle" transform="rotate(-90 16 180)" className="fill-slate-500 text-[10px] font-semibold">CALLON DENSITY (Internal Cohesion) â†’</text>{(() => { const maxC = Math.max(1, ...data.nodes.map((x) => x.rawCentrality || 0)); const maxD = Math.max(1, ...data.nodes.map((x) => x.rawDensity || 0)); return data.nodes.map((n) => { const cx = 65 + ((n.rawCentrality || 0) / maxC) * 630; const cy = 315 - ((n.rawDensity || 0) / maxD) * 270; const r = Math.min(26, Math.max(8, 6 + Math.sqrt(n.docCount || 1) * 2.5)); const fill = n.quadrantCode === "Q1" ? "#0D9488" : n.quadrantCode === "Q2" ? "#6366F1" : n.quadrantCode === "Q3" ? "#D97706" : "#315C7C"; return (<g key={n.id} className="cursor-pointer" onClick={() => { setSelectedNodeId(n.id); setActiveSubTab("sankey"); }}><circle cx={cx} cy={cy} r={r} fill={fill} fillOpacity="0.22" stroke={fill} strokeWidth="2" /><text x={cx} y={cy + 3} textAnchor="middle" className="fill-slate-800 text-[9px] font-bold">{(n.name || "").slice(0, 18)} ({n.periodLabel})</text><title>{n.name} | {n.periodLabel} | Docs: {n.docCount} | C: {n.rawCentrality} | D: {n.rawDensity}</title></g>); }); })()}</svg></div>
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
                 {/* Motor Themes */}
@@ -1638,7 +1638,7 @@ export function ThematicEvolutionStudio({
                       Motor Themes (Q1)
                     </span>
                     <span className="rounded border border-status-success-border bg-status-success-bg px-1.5 py-0.5 text-[9px] font-bold text-status-success-text">
-                      High C • High D
+                      High C â€¢ High D
                     </span>
                   </div>
                   <div className="text-[11px] text-ink-secondary">
@@ -1663,7 +1663,7 @@ export function ThematicEvolutionStudio({
                             </span>
                           </div>
                           <div className="tabular-metrics mt-1 truncate text-[10px] text-ink-muted">
-                            {n.docCount} docs •{" "}
+                            {n.docCount} docs â€¢{" "}
                             {n.keywords.slice(0, 2).join(", ")}
                           </div>
                         </div>
@@ -1678,7 +1678,7 @@ export function ThematicEvolutionStudio({
                       Niche Themes (Q2)
                     </span>
                     <span className="rounded border border-brand-200 bg-brand-100/70 px-1.5 py-0.5 text-[9px] font-bold text-brand-700">
-                      Low C • High D
+                      Low C â€¢ High D
                     </span>
                   </div>
                   <div className="text-[11px] text-ink-secondary">
@@ -1703,7 +1703,7 @@ export function ThematicEvolutionStudio({
                             </span>
                           </div>
                           <div className="tabular-metrics mt-1 truncate text-[10px] text-ink-muted">
-                            {n.docCount} docs •{" "}
+                            {n.docCount} docs â€¢{" "}
                             {n.keywords.slice(0, 2).join(", ")}
                           </div>
                         </div>
@@ -1718,7 +1718,7 @@ export function ThematicEvolutionStudio({
                       Emerging / Declining (Q3)
                     </span>
                     <span className="rounded border border-status-warning-border bg-status-warning-bg px-1.5 py-0.5 text-[9px] font-bold text-status-warning-text">
-                      Low C • Low D
+                      Low C â€¢ Low D
                     </span>
                   </div>
                   <div className="text-[11px] text-ink-secondary">
@@ -1743,7 +1743,7 @@ export function ThematicEvolutionStudio({
                             </span>
                           </div>
                           <div className="tabular-metrics mt-1 truncate text-[10px] text-ink-muted">
-                            {n.docCount} docs •{" "}
+                            {n.docCount} docs â€¢{" "}
                             {n.keywords.slice(0, 2).join(", ")}
                           </div>
                         </div>
@@ -1758,7 +1758,7 @@ export function ThematicEvolutionStudio({
                       Basic Themes (Q4)
                     </span>
                     <span className="rounded border border-status-info-border bg-status-info-bg px-1.5 py-0.5 text-[9px] font-bold text-status-info-text">
-                      High C • Low D
+                      High C â€¢ Low D
                     </span>
                   </div>
                   <div className="text-[11px] text-ink-secondary">
@@ -1783,7 +1783,7 @@ export function ThematicEvolutionStudio({
                             </span>
                           </div>
                           <div className="tabular-metrics mt-1 truncate text-[10px] text-ink-muted">
-                            {n.docCount} docs •{" "}
+                            {n.docCount} docs â€¢{" "}
                             {n.keywords.slice(0, 2).join(", ")}
                           </div>
                         </div>

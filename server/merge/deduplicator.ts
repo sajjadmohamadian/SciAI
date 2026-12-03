@@ -346,7 +346,7 @@ export class SmartMergeEngine {
     return (
       `Bibliographic records were retrieved and aggregated from ${stats.databasesIncluded.length} citation databases: ` +
       `${dbListStr}, yielding an initial corpus of ${stats.totalRaw.toLocaleString()} raw records. ` +
-      `Data ingestion and schema harmonization were conducted using the Scientrix canonical bibliographic framework, ` +
+      `Data ingestion and schema harmonization were conducted using the SciAI canonical bibliographic framework, ` +
       `standardizing field tags into a unified internal representation (AU, TI, SO, DE, ID, AB, C1, CR, TC, PY, DOI, PMID). ` +
       `Cross-database deduplication was executed via a multi-tiered hierarchical matching protocol. Records were blocked ` +
       `by publication year and primary author surname to eliminate quadratic comparison overhead. Candidate pairs were evaluated ` +

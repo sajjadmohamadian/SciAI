@@ -1,5 +1,5 @@
 import { CanonicalDocument } from "../../src/types.js";
-import { clean, splitAuthors, splitKeywords, normalizeDOI, parseCSVLine } from "./normalizer.js";
+import { clean, splitAuthors, splitKeywords, normalizeDOI, parseCSVLine, extractInstitution, extractCountry } from "./normalizer.js";
 import { createCanonicalDocument } from "./canonical.js";
 
 // OpenAlex JSON and CSV Parser
@@ -38,6 +38,8 @@ export function parseOpenAlexJSON(data: any): CanonicalDocument[] {
     const authors: string[] = [];
     const orcids: string[] = [];
     const affiliations: string[] = [];
+    const institutions: string[] = [];
+    const countries: string[] = [];
 
     if (Array.isArray(item.authorships)) {
       for (const ship of item.authorships) {
@@ -49,7 +51,19 @@ export function parseOpenAlexJSON(data: any): CanonicalDocument[] {
         }
         if (Array.isArray(ship.institutions)) {
           for (const inst of ship.institutions) {
-            if (inst.display_name) affiliations.push(clean(inst.display_name));
+            if (inst.display_name) {
+              const instName = clean(inst.display_name);
+              affiliations.push(instName);
+              institutions.push(instName);
+            }
+            if (inst.country_code) {
+              countries.push(extractCountry(String(inst.country_code)));
+            }
+          }
+          if (Array.isArray(ship.countries)) {
+            for (const cc of ship.countries) {
+              if (cc) countries.push(extractCountry(String(cc)));
+            }
           }
         }
       }
@@ -119,6 +133,8 @@ export function parseOpenAlexJSON(data: any): CanonicalDocument[] {
         ID: Array.from(new Set(concepts.map((c) => c.toLowerCase()))),
         AB: abstract ? clean(abstract) : undefined,
         C1: Array.from(new Set(affiliations)),
+        institutions: Array.from(new Set(institutions.filter(Boolean))),
+        countries: Array.from(new Set(countries.filter((c) => c && c !== "International"))),
         CR: Array.isArray(item.referenced_works) ? item.referenced_works.map((r: string) => r.replace(/^https?:\/\/openalex\.org\//, "")) : [],
         TC: citations,
         PY: year,

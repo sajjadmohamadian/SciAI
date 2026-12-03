@@ -1,4 +1,4 @@
-import { CanonicalDocument } from "./engine.js";
+import { CanonicalDocument } from "../src/types.js";
 
 export interface OrcidWorkRecord {
   put_code: number;

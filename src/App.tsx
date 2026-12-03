@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Project,
   Dataset,
@@ -148,6 +148,141 @@ function PasswordChangeGate() {
   );
 }
 
+
+// Optional password-change dialog for authenticated users.
+function PasswordChangeDialog({
+  onClose,
+  onSuccess,
+}: {
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const { changePassword } = useAuth();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+
+    if (next.length < 12) {
+      setError("The new password must contain at least 12 characters.");
+      return;
+    }
+    if (next !== confirm) {
+      setError("The new passwords do not match.");
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    try {
+      await changePassword(current, next);
+      onSuccess();
+      onClose();
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Password change failed."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
+      <form
+        onSubmit={submit}
+        className="w-full max-w-md space-y-4 rounded-2xl border border-border-default bg-surface-canvas p-6 shadow-elevated"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="password-dialog-title"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="password-dialog-title" className="text-lg font-bold text-ink-primary">
+            Change password
+          </h2>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            className="rounded-lg px-2 py-1 text-ink-muted hover:bg-surface-subtle disabled:opacity-50"
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+
+        <label className="block space-y-1 text-sm text-ink-secondary">
+          <span>Current password</span>
+          <input
+            type="password"
+            required
+            autoComplete="current-password"
+            value={current}
+            onChange={(event) => setCurrent(event.target.value)}
+            className="w-full rounded-xl border border-border-default bg-surface-canvas px-3 py-2 text-ink-primary"
+          />
+        </label>
+
+        <label className="block space-y-1 text-sm text-ink-secondary">
+          <span>New password (at least 12 characters)</span>
+          <input
+            type="password"
+            required
+            minLength={12}
+            autoComplete="new-password"
+            value={next}
+            onChange={(event) => setNext(event.target.value)}
+            className="w-full rounded-xl border border-border-default bg-surface-canvas px-3 py-2 text-ink-primary"
+          />
+        </label>
+
+        <label className="block space-y-1 text-sm text-ink-secondary">
+          <span>Confirm new password</span>
+          <input
+            type="password"
+            required
+            minLength={12}
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(event) => setConfirm(event.target.value)}
+            className="w-full rounded-xl border border-border-default bg-surface-canvas px-3 py-2 text-ink-primary"
+          />
+        </label>
+
+        {error && (
+          <p role="alert" className="text-sm text-red-600">{error}</p>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            className="rounded-xl px-4 py-2 text-sm text-ink-secondary hover:bg-surface-subtle disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-xl bg-ink-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {busy ? "Updating…" : "Update password"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
 function WorkspaceApp() {
   const { user, authEnabled, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<NavTab>("overview");
@@ -162,6 +297,7 @@ function WorkspaceApp() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [syncingOrcid, setSyncingOrcid] = useState(false);
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>("");
+  const [passwordChangeOpen, setPasswordChangeOpen] = useState(false);
 
   const selectedDataset =
     datasets.find((d) => d.id === selectedDatasetId) || datasets[0];
@@ -297,6 +433,7 @@ function WorkspaceApp() {
         project={project || undefined}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
+        onRequestPasswordChange={() => setPasswordChangeOpen(true)}
       />
 
       <div className="w-full lg:pl-64">
@@ -326,7 +463,6 @@ function WorkspaceApp() {
               <div className="space-y-8">
                 <OverviewView
                   datasets={datasets}
-                onSelectDataset={setSelectedDatasetId}
                   analyses={analyses}
                   capabilities={capabilities}
                   loading={loading}
@@ -459,8 +595,7 @@ function WorkspaceApp() {
             )}
 
             {activeTab === "benchmark" && (
-              <ComparativeBenchmarkingStudio datasets={datasets}
-                onSelectDataset={setSelectedDatasetId} />
+              <ComparativeBenchmarkingStudio datasets={datasets} />
             )}
 
             {activeTab === "powerbi" && (
@@ -497,6 +632,13 @@ function WorkspaceApp() {
             setMessage(msg);
             loadDashboard();
           }}
+        />
+      )}
+
+      {passwordChangeOpen && (
+        <PasswordChangeDialog
+          onClose={() => setPasswordChangeOpen(false)}
+          onSuccess={() => setMessage("Password changed successfully.")}
         />
       )}
     </div>

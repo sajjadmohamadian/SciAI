@@ -1,4 +1,4 @@
-import { BibliometricDocument, ResultRecord } from "../src/types.js";
+import { BibliometricDocument } from "../src/types.js";
 
 export interface ThematicPeriod {
   index: number;
@@ -23,6 +23,7 @@ export interface ThematicThemeNode {
   quadrant: "Motor Themes" | "Niche Themes" | "Emerging/Declining Themes" | "Basic Themes";
   quadrantCode: "Q1" | "Q2" | "Q3" | "Q4";
   clusterSize: number;
+  evolutionRole?: "persistent" | "emerging" | "fading" | "isolated";
 }
 
 export interface ThematicFlowLink {
@@ -33,8 +34,8 @@ export interface ThematicFlowLink {
   targetPeriod: number;
   sourceThemeName: string;
   targetThemeName: string;
-  inclusionIndex: number; // Simpson coefficient
-  jaccardIndex: number;
+  inclusionIndex: number; // Simpson coefficient: |U ∩ V| / min(|U|, |V|)
+  jaccardIndex: number;   // Jaccard coefficient: |U ∩ V| / |U ∪ V|
   sharedKeywords: string[];
   weight: number;
   trajectory: "continuation" | "splitting" | "merging" | "emerging" | "fading";
@@ -55,6 +56,8 @@ export interface ThematicEvolutionOutput {
     continuationsCount: number;
     splitsCount: number;
     mergesCount: number;
+    emergingThemesCount: number;
+    fadingThemesCount: number;
   };
   transitionMatrix: Array<{
     sourcePeriod: string;
@@ -68,17 +71,17 @@ export interface ThematicEvolutionOutput {
 }
 
 export interface SlicingOptions {
-  sliceCount?: number; // 2, 3, 4, 5
-  customCuts?: number[]; // e.g. [2022, 2024]
+  sliceCount?: number;
+  customCuts?: number[];
   slicingMode?: "equal_years" | "equal_docs" | "custom";
-  minKeywordFreq?: number; // default 2
-  inclusionThreshold?: number; // default 0.15
-  maxThemesPerSlice?: number; // default 5
+  minKeywordFreq?: number;
+  inclusionThreshold?: number;
+  maxThemesPerSlice?: number;
 }
 
 /**
- * Computes Thematic Evolution and Time Slicing across a bibliometric corpus.
- * Follows Cobo et al. (2011) & Bibliometrix / SciMAT methodologies.
+ * Computes Longitudinal Thematic Evolution and Time Slicing across a bibliometric corpus.
+ * Aligned with Cobo et al. (2011, 2012 - SciMAT), Callon et al. (1991), and Aria & Cuccurullo (2017 - Bibliometrix).
  */
 export function computeThematicEvolution(
   docs: BibliometricDocument[],
@@ -86,13 +89,18 @@ export function computeThematicEvolution(
 ): ThematicEvolutionOutput {
   const {
     sliceCount = 3,
+    slicingMode = "equal_years",
     customCuts,
     minKeywordFreq = 1,
     inclusionThreshold = 0.12,
     maxThemesPerSlice = 5,
   } = options;
 
-  const validDocs = docs.filter((d) => d.year && typeof d.year === "number");
+  const validDocs = docs
+    .filter((d) => d.year && typeof d.year === "number")
+    .slice()
+    .sort((a, b) => a.year - b.year);
+
   if (validDocs.length === 0) {
     return {
       periods: [],
@@ -108,16 +116,16 @@ export function computeThematicEvolution(
         continuationsCount: 0,
         splitsCount: 0,
         mergesCount: 0,
+        emergingThemesCount: 0,
+        fadingThemesCount: 0,
       },
       transitionMatrix: [],
     };
   }
 
-  const years = validDocs.map((d) => d.year).sort((a, b) => a - b);
-  const minYear = years[0];
-  const maxYear = years[years.length - 1];
+  const minYear = validDocs[0].year;
+  const maxYear = validDocs[validDocs.length - 1].year;
 
-  // 1. Determine period boundaries
   interface PeriodBoundary {
     index: number;
     startYear: number;
@@ -126,13 +134,14 @@ export function computeThematicEvolution(
   }
 
   const boundaries: PeriodBoundary[] = [];
+  const requestedSlices = Math.min(Math.max(2, sliceCount), Math.max(2, maxYear - minYear + 1));
 
   if (customCuts && customCuts.length > 0) {
     const sortedCuts = Array.from(new Set(customCuts)).sort((a, b) => a - b);
     let curStart = minYear;
     let pIdx = 0;
     for (const cut of sortedCuts) {
-      if (cut > curStart && cut <= maxYear) {
+      if (cut >= curStart && cut < maxYear) {
         boundaries.push({
           index: pIdx++,
           startYear: curStart,
@@ -150,15 +159,56 @@ export function computeThematicEvolution(
         label: curStart === maxYear ? `${curStart}` : `${curStart}–${maxYear}`,
       });
     }
+  } else if (slicingMode === "equal_docs" && maxYear > minYear) {
+    // Quantile-based equal-document slicing (Bibliometrix cumulative distribution approach)
+    const yearCounts = new Map<number, number>();
+    for (const d of validDocs) {
+      yearCounts.set(d.year, (yearCounts.get(d.year) || 0) + 1);
+    }
+    const distinctYears = Array.from(yearCounts.keys()).sort((a, b) => a - b);
+    const totalDocs = validDocs.length;
+    const targetPerSlice = totalDocs / requestedSlices;
+
+    let curStart = distinctYears[0];
+    let cumulative = 0;
+    let sliceIdx = 0;
+
+    for (let i = 0; i < distinctYears.length; i++) {
+      const y = distinctYears[i];
+      cumulative += yearCounts.get(y) || 0;
+      const remainingYears = distinctYears.length - 1 - i;
+      const remainingSlices = requestedSlices - 1 - sliceIdx;
+
+      if (
+        remainingSlices > 0 &&
+        cumulative >= targetPerSlice * (sliceIdx + 1) &&
+        remainingYears >= remainingSlices
+      ) {
+        boundaries.push({
+          index: sliceIdx++,
+          startYear: curStart,
+          endYear: y,
+          label: curStart === y ? `${curStart}` : `${curStart}–${y}`,
+        });
+        curStart = distinctYears[i + 1];
+      }
+    }
+    if (curStart <= maxYear) {
+      boundaries.push({
+        index: sliceIdx++,
+        startYear: curStart,
+        endYear: maxYear,
+        label: curStart === maxYear ? `${curStart}` : `${curStart}–${maxYear}`,
+      });
+    }
   } else {
-    // Automatic equal-span slicing
-    const actualSlices = Math.min(Math.max(2, sliceCount), Math.max(2, maxYear - minYear + 1));
+    // Automatic equal-year-span slicing
     const span = maxYear - minYear + 1;
-    const step = span / actualSlices;
+    const step = span / requestedSlices;
 
     let curStart = minYear;
-    for (let i = 0; i < actualSlices; i++) {
-      const isLast = i === actualSlices - 1;
+    for (let i = 0; i < requestedSlices; i++) {
+      const isLast = i === requestedSlices - 1;
       const curEnd = isLast ? maxYear : Math.min(maxYear, Math.round(minYear + (i + 1) * step - 1));
       if (curStart <= curEnd) {
         boundaries.push({
@@ -172,7 +222,7 @@ export function computeThematicEvolution(
     }
   }
 
-  // If slicing resulted in < 2 periods (e.g. all docs from 1 or 2 years), force at least 2
+  // Fallback if corpus has < 2 distinct years
   if (boundaries.length < 2) {
     const mid = Math.floor((minYear + maxYear) / 2);
     boundaries.length = 0;
@@ -180,64 +230,58 @@ export function computeThematicEvolution(
       index: 0,
       startYear: minYear,
       endYear: mid,
-      label: `${minYear}–${mid}`,
+      label: minYear === mid ? `${minYear}` : `${minYear}–${mid}`,
     });
     boundaries.push({
       index: 1,
-      startYear: mid + 1,
+      startYear: Math.min(maxYear, mid + 1),
       endYear: maxYear,
-      label: `${mid + 1}–${maxYear}`,
+      label: Math.min(maxYear, mid + 1) === maxYear ? `${maxYear}` : `${mid + 1}–${maxYear}`,
     });
   }
 
-  // 2. Perform Thematic Clustering for each period
+  // 2. Thematic Network Clustering per Period (Equivalence Index + Simple Centers)
   const allNodes: ThematicThemeNode[] = [];
   const periodsData: ThematicPeriod[] = [];
   const periodKeywordsMap: Map<number, Set<string>> = new Map();
 
   for (const b of boundaries) {
-    const periodDocs = validDocs.filter(
-      (d) => d.year >= b.startYear && d.year <= b.endYear
-    );
+    const periodDocs = validDocs.filter((d) => d.year >= b.startYear && d.year <= b.endYear);
 
-    // Keyword frequencies in this period
     const kwFreq: Record<string, number> = {};
     for (const d of periodDocs) {
-      for (const kw of d.keywords) {
-        const cleaned = kw.trim().toLowerCase();
-        if (cleaned.length > 1) {
-          kwFreq[cleaned] = (kwFreq[cleaned] || 0) + 1;
-        }
+      const uniqueDocKws = new Set(
+        (d.keywords || []).map((kw) => kw.trim().toLowerCase()).filter((k) => k.length > 1)
+      );
+      for (const cleaned of uniqueDocKws) {
+        kwFreq[cleaned] = (kwFreq[cleaned] || 0) + 1;
       }
     }
 
-    const allPeriodKeywords = new Set(Object.keys(kwFreq));
-    periodKeywordsMap.set(b.index, allPeriodKeywords);
+    periodKeywordsMap.set(b.index, new Set(Object.keys(kwFreq)));
 
-    // Pick top keywords for clustering
     const candidateKws = Object.entries(kwFreq)
       .filter(([, count]) => count >= minKeywordFreq)
       .sort((a, b) => b[1] - a[1])
       .map(([k]) => k);
 
-    // If too few, relax filter
     const activeKws =
       candidateKws.length >= 4
-        ? candidateKws.slice(0, 25)
+        ? candidateKws.slice(0, 30)
         : Object.entries(kwFreq)
             .sort((a, b) => b[1] - a[1])
-            .slice(0, 20)
+            .slice(0, 25)
             .map(([k]) => k);
 
     const activeSet = new Set(activeKws);
 
-    // Co-occurrence matrix
+    // Co-occurrence matrix (c_ij)
     const coMatrix: Record<string, Record<string, number>> = {};
     for (const k of activeKws) coMatrix[k] = {};
 
     for (const d of periodDocs) {
       const docKws = Array.from(
-        new Set(d.keywords.map((k) => k.trim().toLowerCase()).filter((k) => activeSet.has(k)))
+        new Set((d.keywords || []).map((k) => k.trim().toLowerCase()).filter((k) => activeSet.has(k)))
       );
       for (let i = 0; i < docKws.length; i++) {
         for (let j = i + 1; j < docKws.length; j++) {
@@ -249,16 +293,17 @@ export function computeThematicEvolution(
       }
     }
 
+    // Equivalence Index matrix: e_ij = (c_ij)^2 / (c_i * c_j) [Cobo et al., 2011]
     const eqMatrix: Record<string, Record<string, number>> = {};
-      for (const k1 of activeKws) {
-        eqMatrix[k1] = {};
-        for (const [k2, cij] of Object.entries(coMatrix[k1] || {})) {
-          const denom = (kwFreq[k1] || 1) * (kwFreq[k2] || 1);
-          eqMatrix[k1][k2] = denom > 0 ? (cij * cij) / denom : 0;
-        }
+    for (const k1 of activeKws) {
+      eqMatrix[k1] = {};
+      for (const [k2, cij] of Object.entries(coMatrix[k1] || {})) {
+        const denom = (kwFreq[k1] || 1) * (kwFreq[k2] || 1);
+        eqMatrix[k1][k2] = denom > 0 ? (cij * cij) / denom : 0;
       }
+    }
 
-      // Cluster keywords into themes (Greedy cohesion)
+    // Simple Centers Clustering (SciMAT methodology: highest-weight edges around unassigned seeds)
     const visited = new Set<string>();
     const clusters: Array<{ name: string; keywords: string[]; totalFreq: number }> = [];
 
@@ -267,13 +312,26 @@ export function computeThematicEvolution(
       const themeKws = [seed];
       visited.add(seed);
 
-      const neighbors = Object.entries(eqMatrix[seed] || {})
-        .filter(([nbr]) => !visited.has(nbr))
+      // First-order strongest neighbors
+      const firstNeighbors = Object.entries(eqMatrix[seed] || {})
+        .filter(([nbr, weight]) => !visited.has(nbr) && weight > 0)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 4);
 
-      for (const [nbr, weight] of neighbors) {
-        if (weight > 0) {
+      for (const [nbr] of firstNeighbors) {
+        themeKws.push(nbr);
+        visited.add(nbr);
+      }
+
+      // Second-order cohesive bridge if cluster is small (< 4)
+      if (themeKws.length < 4 && firstNeighbors.length > 0) {
+        const primaryBridge = firstNeighbors[0][0];
+        const secondNeighbors = Object.entries(eqMatrix[primaryBridge] || {})
+          .filter(([nbr, weight]) => !visited.has(nbr) && weight > 0)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5 - themeKws.length);
+
+        for (const [nbr] of secondNeighbors) {
           themeKws.push(nbr);
           visited.add(nbr);
         }
@@ -287,34 +345,28 @@ export function computeThematicEvolution(
       });
     }
 
-    // Ensure we have at least 2 themes per period if docs exist
-    if (clusters.length < 2 && activeKws.length >= 2) {
-      const midPoint = Math.ceil(activeKws.length / 2);
-      clusters.length = 0;
-      clusters.push({
-        name: formatThemeLabel(activeKws[0]),
-        keywords: activeKws.slice(0, midPoint),
-        totalFreq: activeKws.slice(0, midPoint).reduce((a, k) => a + (kwFreq[k] || 0), 0),
-      });
-      clusters.push({
-        name: formatThemeLabel(activeKws[midPoint] || "Specialized Studies"),
-        keywords: activeKws.slice(midPoint),
-        totalFreq: activeKws.slice(midPoint).reduce((a, k) => a + (kwFreq[k] || 0), 0),
-      });
-    }
-
     const selectedClusters = clusters.slice(0, maxThemesPerSlice);
 
-    // Compute Callon Centrality & Density
+    // Callon's Centrality & Density [Callon et al., 1991; Cobo et al., 2011]
+    // Centrality: c = 10 * sum(e_kh) for external links
+    // Density: d = 100 * (sum(e_ij) / w) where w is number of internal nodes/links
     const rawMetrics = selectedClusters.map((cluster, cIdx) => {
       const cSet = new Set(cluster.keywords);
       let internalStrength = 0;
+      let internalEdgeCount = 0;
+
       for (let i = 0; i < cluster.keywords.length; i++) {
         for (let j = i + 1; j < cluster.keywords.length; j++) {
-          internalStrength += eqMatrix[cluster.keywords[i]]?.[cluster.keywords[j]] || 0;
+          const w = eqMatrix[cluster.keywords[i]]?.[cluster.keywords[j]] || 0;
+          if (w > 0) {
+            internalStrength += w;
+            internalEdgeCount++;
+          }
         }
       }
-      const density = (internalStrength * 100) / Math.max(1, cluster.keywords.length);
+
+      const denom = Math.max(1, internalEdgeCount > 0 ? internalEdgeCount : cluster.keywords.length);
+      const density = Number(((internalStrength * 100) / denom).toFixed(3));
 
       let externalStrength = 0;
       for (const k of cluster.keywords) {
@@ -324,11 +376,10 @@ export function computeThematicEvolution(
           }
         }
       }
-      const centrality = externalStrength * 10;
+      const centrality = Number((externalStrength * 10).toFixed(3));
 
-      // Documents matching this theme
       const matchingDocs = periodDocs.filter((d) =>
-        d.keywords.some((k) => cSet.has(k.trim().toLowerCase()))
+        (d.keywords || []).some((k) => cSet.has(k.trim().toLowerCase()))
       );
       const totalCitations = matchingDocs.reduce((sum, d) => sum + (d.citations || 0), 0);
 
@@ -338,7 +389,7 @@ export function computeThematicEvolution(
         periodLabel: b.label,
         name: cluster.name,
         keywords: cluster.keywords,
-        docCount: matchingDocs.length || Math.max(1, Math.round(cluster.totalFreq / 2)),
+        docCount: matchingDocs.length,
         totalCitations,
         rawCentrality: centrality,
         rawDensity: density,
@@ -346,11 +397,10 @@ export function computeThematicEvolution(
       };
     });
 
-    // Medians for quadrant thresholding
     const centralities = rawMetrics.map((m) => m.rawCentrality).sort((a, b) => a - b);
     const densities = rawMetrics.map((m) => m.rawDensity).sort((a, b) => a - b);
-    const medCent = centralities[Math.floor(centralities.length / 2)] || 1;
-    const medDens = densities[Math.floor(densities.length / 2)] || 1;
+    const medCent = centralities[Math.floor(centralities.length / 2)] || 0;
+    const medDens = densities[Math.floor(densities.length / 2)] || 0;
 
     for (const m of rawMetrics) {
       const isHighC = m.rawCentrality >= medCent;
@@ -390,7 +440,7 @@ export function computeThematicEvolution(
     });
   }
 
-  // 3. Longitudinal Linking: Calculate Inclusion Index & Trajectories across consecutive periods
+  // 3. Longitudinal Evolution Linking via Strict Inclusion Index (No Artificial Forced Bridges)
   const allLinks: ThematicFlowLink[] = [];
   const sourceDegreeMap: Record<string, number> = {};
   const targetDegreeMap: Record<string, number> = {};
@@ -399,18 +449,17 @@ export function computeThematicEvolution(
     const currentNodes = allNodes.filter((n) => n.periodIndex === p);
     const nextNodes = allNodes.filter((n) => n.periodIndex === p + 1);
 
-    // Period stability index
+    // Period-to-period Vocabulary Stability Index: |K_t ∩ K_{t+1}| / |K_t ∪ K_{t+1}|
     const kwsCurrent = periodKeywordsMap.get(p) || new Set<string>();
     const kwsNext = periodKeywordsMap.get(p + 1) || new Set<string>();
     let intersectionCount = 0;
-    for (const kw of Array.from(kwsCurrent)) {
+    for (const kw of kwsCurrent) {
       if (kwsNext.has(kw)) intersectionCount++;
     }
-    const unionCount = new Set([...Array.from(kwsCurrent), ...Array.from(kwsNext)]).size;
-    const stability = unionCount > 0 ? Number((intersectionCount / unionCount).toFixed(3)) : 0;
-    periodsData[p].stabilityWithNext = stability;
+    const unionCount = new Set([...kwsCurrent, ...kwsNext]).size;
+    periodsData[p].stabilityWithNext =
+      unionCount > 0 ? Number((intersectionCount / unionCount).toFixed(3)) : 0;
 
-    // Cross-theme comparisons
     const candidates: Array<{
       source: ThematicThemeNode;
       target: ThematicThemeNode;
@@ -424,16 +473,17 @@ export function computeThematicEvolution(
       for (const tgt of nextNodes) {
         const tgtKws = new Set(tgt.keywords);
         const shared = src.keywords.filter((k) => tgtKws.has(k));
+        if (shared.length === 0) continue;
 
-        // Inclusion index (Simpson coefficient)
+        // Inclusion Index (Simpson coefficient): |U ∩ V| / min(|U|, |V|)
         const minSize = Math.min(srcKws.size, tgtKws.size);
         const inclusion = minSize > 0 ? shared.length / minSize : 0;
 
-        // Jaccard index
+        // Jaccard Index
         const unionSize = new Set([...src.keywords, ...tgt.keywords]).size;
         const jaccard = unionSize > 0 ? shared.length / unionSize : 0;
 
-        if (inclusion >= inclusionThreshold || (shared.length > 0 && jaccard >= 0.1)) {
+        if (inclusion >= inclusionThreshold) {
           candidates.push({
             source: src,
             target: tgt,
@@ -445,37 +495,6 @@ export function computeThematicEvolution(
       }
     }
 
-    // Guarantee each source has at least its best link if similarity > 0
-    for (const src of currentNodes) {
-      const hasLink = candidates.some((c) => c.source.id === src.id);
-      if (!hasLink) {
-        let bestTarget: ThematicThemeNode | null = null;
-        let bestSim = -1;
-        let bestShared: string[] = [];
-
-        for (const tgt of nextNodes) {
-          const shared = src.keywords.filter((k) => tgt.keywords.includes(k));
-          const sim = shared.length;
-          if (sim > bestSim) {
-            bestSim = sim;
-            bestTarget = tgt;
-            bestShared = shared;
-          }
-        }
-
-        if (bestTarget) {
-          candidates.push({
-            source: src,
-            target: bestTarget,
-            inclusion: Math.max(0.1, Number((bestSim / Math.min(src.keywords.length, bestTarget.keywords.length)).toFixed(3))),
-            jaccard: Math.max(0.08, Number((bestSim / (src.keywords.length + bestTarget.keywords.length)).toFixed(3))),
-            shared: bestShared.length ? bestShared : [src.keywords[0] || "conceptual bridge"],
-          });
-        }
-      }
-    }
-
-    // Count degrees to determine trajectory
     for (const c of candidates) {
       sourceDegreeMap[c.source.id] = (sourceDegreeMap[c.source.id] || 0) + 1;
       targetDegreeMap[c.target.id] = (targetDegreeMap[c.target.id] || 0) + 1;
@@ -489,10 +508,13 @@ export function computeThematicEvolution(
       let trajectory: ThematicFlowLink["trajectory"] = "continuation";
       let trajectoryLabel = "Continuation (Stable Topic)";
 
-      if (srcDeg > 1 && tgtDeg === 1) {
+      if (srcDeg > 1 && tgtDeg > 1) {
+        trajectory = "splitting";
+        trajectoryLabel = "Complex Recombination (Split & Merge)";
+      } else if (srcDeg > 1) {
         trajectory = "splitting";
         trajectoryLabel = "Thematic Splitting (Specialized Divergence)";
-      } else if (tgtDeg > 1 && srcDeg === 1) {
+      } else if (tgtDeg > 1) {
         trajectory = "merging";
         trajectoryLabel = "Thematic Merging (Convergence)";
       } else if (c.inclusion >= 0.45) {
@@ -523,9 +545,48 @@ export function computeThematicEvolution(
     }
   }
 
-  // Identify emerging and fading themes
+  // Classify each node's evolutionary lifecycle role (Persistent vs Emerging vs Fading vs Isolated)
   const linkedSources = new Set(allLinks.map((l) => l.sourceId));
   const linkedTargets = new Set(allLinks.map((l) => l.targetId));
+  const lastPeriodIdx = periodsData.length - 1;
+
+  let emergingThemesCount = 0;
+  let fadingThemesCount = 0;
+
+  for (const node of allNodes) {
+    const hasIncoming = linkedTargets.has(node.id);
+    const hasOutgoing = linkedSources.has(node.id);
+
+    if (node.periodIndex === 0) {
+      if (hasOutgoing) {
+        node.evolutionRole = "persistent";
+      } else {
+        node.evolutionRole = "fading";
+        fadingThemesCount++;
+      }
+    } else if (node.periodIndex === lastPeriodIdx) {
+      if (hasIncoming) {
+        node.evolutionRole = "persistent";
+      } else {
+        node.evolutionRole = "emerging";
+        emergingThemesCount++;
+      }
+    } else {
+      if (hasIncoming && hasOutgoing) {
+        node.evolutionRole = "persistent";
+      } else if (!hasIncoming && hasOutgoing) {
+        node.evolutionRole = "emerging";
+        emergingThemesCount++;
+      } else if (hasIncoming && !hasOutgoing) {
+        node.evolutionRole = "fading";
+        fadingThemesCount++;
+      } else {
+        node.evolutionRole = "isolated";
+        emergingThemesCount++;
+        fadingThemesCount++;
+      }
+    }
+  }
 
   const continuations = allLinks.filter((l) => l.trajectory === "continuation").length;
   const splits = allLinks.filter((l) => l.trajectory === "splitting").length;
@@ -565,6 +626,8 @@ export function computeThematicEvolution(
       continuationsCount: continuations,
       splitsCount: splits,
       mergesCount: merges,
+      emergingThemesCount,
+      fadingThemesCount,
     },
     transitionMatrix,
   };

@@ -75,8 +75,9 @@ export function detectDatabaseFormat(content: string, filename = ""): DetectionR
 
   // 5. BibTeX (.bib or @article / @ARTICLE)
   if (lowerFile.endsWith(".bib") || /@\w+\s*\{/i.test(cleanContent)) {
+    const isScopusBib = lowerFile.includes("scopus") || /eid\s*=\s*[{"]2-s2\.0-/i.test(cleanContent);
     return {
-      source: "Scopus",
+      source: isScopusBib ? "Scopus" : "Generic",
       confidence: 0.95,
       format: "scopus_bib",
       matchedRule: "BibTeX structure with entry delimiters",

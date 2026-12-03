@@ -3,6 +3,7 @@ import { afterEach, describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Sidebar } from "../src/components/Sidebar.js";
+import { AuthProvider } from "../src/context/AuthContext.js";
 import { createAuthFetch } from "../src/utils/authFetch.js";
 import { apiJson, apiRequest, ApiRequestError } from "../src/utils/apiClient.js";
 
@@ -13,13 +14,13 @@ afterEach(() => { globalThis.fetch = originalFetch; });
 describe("session-aware browser requests", () => {
   test("navigation preserves reports and AI while hiding administration from users and local mode", () => {
     for (const isAdmin of [false, true]) {
-      const html = renderToStaticMarkup(createElement(Sidebar, { activeTab: "overview", onChangeTab: () => {}, isAdmin }));
+      const html = renderToStaticMarkup(createElement(AuthProvider, null, createElement(Sidebar, { activeTab: "overview", onChangeTab: () => {}, isAdmin })));
       assert(html.includes("Executive Reports"));
       assert(html.includes("AI Research Assistance"));
       assert(html.includes("Dataset &amp; Corpus Pipeline"));
       assert.equal(html.includes("User Administration"), isAdmin);
     }
-    const local = renderToStaticMarkup(createElement(Sidebar, { activeTab: "overview", onChangeTab: () => {} }));
+    const local = renderToStaticMarkup(createElement(AuthProvider, null, createElement(Sidebar, { activeTab: "overview", onChangeTab: () => {} })));
     assert.equal(local.includes("User Administration"), false);
   });
   test("attaches in-memory CSRF only to same-origin mutations with every header representation", async () => {

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Dataset, BibliometricDocument, Analysis } from "../types.js";
 import {
   Users,
@@ -1307,8 +1307,8 @@ export function EntityExplorerStudio({
 
           {/* Capability Model Results */}
           {selectedModel && focusedAnalysis && (
-            <div key={focusedAnalysis.id}>
-              <AnalysisResultPanel className={embedded ? "!mt-0" : ""}
+            <div key={focusedAnalysis.id} className={embedded ? "!mt-0" : ""}>
+              <AnalysisResultPanel
                 analysis={focusedAnalysis}
                 onRefresh={refreshAnalysis}
               />

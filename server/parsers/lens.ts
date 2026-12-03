@@ -1,5 +1,5 @@
 import { CanonicalDocument } from "../../src/types.js";
-import { clean, splitAuthors, splitKeywords, normalizeDOI, parseCSVRecords } from "./normalizer.js";
+import { clean, splitAuthors, splitKeywords, normalizeDOI, parseCSVRecords, extractInstitution, extractCountry } from "./normalizer.js";
 import { createCanonicalDocument } from "./canonical.js";
 
 // Lens.org export parser (Supports CSV, TSV, and JSON formats)
@@ -73,6 +73,16 @@ export function parseLens(text: string): CanonicalDocument[] {
             ? splitKeywords(item.keywords)
             : [];
 
+          const itemAffils: string[] = Array.isArray(item.affiliations)
+            ? item.affiliations
+                .map((value: unknown) => clean(String(value ?? "")))
+                .filter((value: string) => value.length > 0)
+            : typeof item.author_affiliations === "string"
+            ? item.author_affiliations.split(";").map(clean).filter(Boolean)
+            : [];
+          const itemInsts = Array.from(new Set(itemAffils.map(extractInstitution).filter((x) => x && x.length > 2)));
+          const itemCountries = Array.from(new Set(itemAffils.map(extractCountry).filter((c) => c && c !== "International")));
+
           return createCanonicalDocument({
             id: `lens-json-${idx + 1}`,
             UT: item.lens_id || item.id || `lens-${idx + 1}`,
@@ -87,11 +97,9 @@ export function parseLens(text: string): CanonicalDocument[] {
             DE: Array.from(new Set(keywords)),
             ID: Array.from(new Set(fields)),
             AB: item.abstract ? clean(item.abstract) : undefined,
-            C1: Array.isArray(item.affiliations)
-              ? item.affiliations.map(clean)
-              : typeof item.author_affiliations === "string"
-              ? item.author_affiliations.split(";").map(clean).filter(Boolean)
-              : [],
+            C1: itemAffils,
+            institutions: itemInsts,
+            countries: itemCountries,
             CR: [],
             TC: typeof citations === "number" ? citations : parseInt(String(citations), 10) || 0,
             PY: year,

@@ -1,5 +1,5 @@
 import { CanonicalDocument } from "../../src/types.js";
-import { clean, splitAuthors, splitKeywords, normalizeDOI, parseCSVLine } from "./normalizer.js";
+import { clean, splitAuthors, splitKeywords, normalizeDOI, parseCSVLine, extractInstitution, extractCountry } from "./normalizer.js";
 import { createCanonicalDocument } from "./canonical.js";
 
 // Dimensions CSV export parser
@@ -69,6 +69,8 @@ export function parseDimensions(text: string): CanonicalDocument[] {
     const pubId = idIdx !== -1 && cols[idIdx] ? cols[idIdx] : `pub.${i}`;
     
     const affiliations = affilIdx !== -1 && cols[affilIdx] ? cols[affilIdx].split(";").map(clean).filter(Boolean) : [];
+    const extractedInstitutions = Array.from(new Set(affiliations.map(extractInstitution).filter((x) => x && x.length > 2)));
+    const extractedCountries = Array.from(new Set(affiliations.map(extractCountry).filter((c) => c && c !== "International")));
 
     docs.push(
       createCanonicalDocument({
@@ -81,6 +83,8 @@ export function parseDimensions(text: string): CanonicalDocument[] {
         ID: Array.from(new Set(mesh)),
         AB: abstract ? clean(abstract) : undefined,
         C1: affiliations,
+        institutions: extractedInstitutions,
+        countries: extractedCountries,
         CR: [],
         TC: citations,
         PY: year,

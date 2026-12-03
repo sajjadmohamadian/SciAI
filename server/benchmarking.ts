@@ -1,4 +1,4 @@
-import { BibliometricDocument } from "../src/types.js";
+﻿import { BibliometricDocument } from "../src/types.js";
 import { splitAuthors, splitKeywords, extractCountry } from "./scientometrics.js";
 
 export interface CorpusProfile {
@@ -119,8 +119,10 @@ export interface ThematicBenchmarking {
   jaccardSimilarity: number;
   cosineSimilarity: number;
   sharedKeywordsCount: number;
-  distinctiveKeywordsA: Array<{ keyword: string; freqA: number; freqB: number; specificity: number }>;
-  distinctiveKeywordsB: Array<{ keyword: string; freqA: number; freqB: number; specificity: number }>;
+  distinctiveKeywordsA: Array<{ keyword: string; freqA: number; freqB: number; specificity: number; pearsonResidual: number }>;
+  distinctiveKeywordsB: Array<{ keyword: string; freqA: number; freqB: number; specificity: number; pearsonResidual: number }>;
+  cramersV: number;
+  entityChiSquare: number;
   sharedBridgeKeywords: Array<{ keyword: string; freqA: number; freqB: number; balance: number }>;
 }
 
@@ -132,10 +134,19 @@ export interface RadarDimension {
   metricLabelB: string;
 }
 
+export interface GroupOverlapMetrics {
+  isOverlapping: boolean;
+  sharedDocsCount: number;
+  unionDocsCount: number;
+  jaccardOverlapPct: number;
+  methodologicalNote: string;
+}
+
 export interface BenchmarkReport {
   corpusA: CorpusProfile;
   corpusB: CorpusProfile;
   statistics: StatisticalComparison;
+  overlap: GroupOverlapMetrics;
   thematics: ThematicBenchmarking;
   radarScores: RadarDimension[];
   yearlyTrends: Array<{
@@ -174,6 +185,7 @@ export class BibliumBenchmarkingEngine {
     const profileA = this.computeProfile(this.docsA, this.nameA);
     const profileB = this.computeProfile(this.docsB, this.nameB);
 
+    const overlap = this.computeGroupOverlap();
     const stats = this.computeStatisticalTests();
     const thematics = this.computeThematicComparison();
     const radar = this.computeRadarDimensions(profileA, profileB);
@@ -185,11 +197,22 @@ export class BibliumBenchmarkingEngine {
       corpusA: profileA,
       corpusB: profileB,
       statistics: stats,
+      overlap,
       thematics,
       radarScores: radar,
       yearlyTrends: trends,
       executiveSummary: executive,
     };
+  }
+
+    private isMultiCountryDoc(d: BibliometricDocument): boolean {
+    if (Array.isArray(d.countries) && d.countries.length > 1) return true;
+    const rawCountry = (d.country || "").trim();
+    if (rawCountry) {
+      const parts = rawCountry.split(/[;,|/]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (new Set(parts).size > 1 || rawCountry.toLowerCase().includes("international")) return true;
+    }
+    return false;
   }
 
   // 1. Compute Individual Corpus Scientometric Profile
@@ -240,8 +263,7 @@ export class BibliumBenchmarkingEngine {
       const authors = d.authors && d.authors.length > 0 ? d.authors : [];
       totalAuthors += authors.length || 1;
 
-      const country = (d.country || "").toLowerCase();
-      if (country.includes("international") || authors.length >= 4) {
+      if (this.isMultiCountryDoc(d)) {
         internationalDocs++;
       }
     });
@@ -281,7 +303,7 @@ export class BibliumBenchmarkingEngine {
     const years = docs.map((d) => Number(d.year) || 2020).filter((y) => y > 1900 && y <= 2030);
     const minYear = years.length ? Math.min(...years) : 2020;
     const maxYear = years.length ? Math.max(...years) : 2024;
-    const timespan = `${minYear}–${maxYear}`;
+    const timespan = `${minYear}â€“${maxYear}`;
 
     const startDocs = docs.filter((d) => (d.year || minYear) === minYear).length || 1;
     const endDocs = docs.filter((d) => (d.year || maxYear) === maxYear).length || 1;
@@ -359,6 +381,33 @@ export class BibliumBenchmarkingEngine {
     };
   }
 
+    // Compute Umek (2026) BiblioGroup Overlap Diagnostics (Cover vs Partition)
+  private computeGroupOverlap(): GroupOverlapMetrics {
+    const getDocKeys = (d: BibliometricDocument) => {
+      const doi = (d.doi || d.DOI || "").toLowerCase().trim();
+      const title = (d.title || d.TI || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 60);
+      return doi ? `doi:${doi}` : title ? `title:${title}` : `id:${d.id}`;
+    };
+    const keysA = new Set(this.docsA.map(getDocKeys));
+    const keysB = new Set(this.docsB.map(getDocKeys));
+    let shared = 0;
+    for (const k of keysA) {
+      if (keysB.has(k)) shared++;
+    }
+    const union = new Set([...keysA, ...keysB]).size || 1;
+    const jaccardPct = Number(((shared / union) * 100).toFixed(1));
+    const isOverlapping = shared > 0;
+    return {
+      isOverlapping,
+      sharedDocsCount: shared,
+      unionDocsCount: union,
+      jaccardOverlapPct: jaccardPct,
+      methodologicalNote: isOverlapping
+        ? `Overlapping cover detected (${shared} shared records, Jaccard = ${jaccardPct}%). Per Umek (2026), overlapping groups violate column independence in asymptotic Chi-square tests; interpret standardized residuals descriptively and rely on permutation p-values.`
+        : "Disjoint partition verified (0 overlapping records). Standard asymptotic Chi-square and Pearson standardized residuals satisfy independence assumptions (Umek, 2026).",
+    };
+  }
+
   // 2. Compute Non-Parametric, Parametric & Resampling Statistical Tests
   private computeStatisticalTests(): StatisticalComparison {
     const citesA = this.docsA.map((d) => Number(d.citations) || 0);
@@ -369,27 +418,39 @@ export class BibliumBenchmarkingEngine {
     const distA = this.computeDistribution(citesA);
     const distB = this.computeDistribution(citesB);
 
-    // --- 1. Mann-Whitney U Test (Wilcoxon Rank-Sum) ---
+    // --- 1. Mann-Whitney U Test (Wilcoxon Rank-Sum with Midranks & Tie Correction) ---
     const combined: Array<{ val: number; group: "A" | "B" }> = [
       ...citesA.map((v) => ({ val: v, group: "A" as const })),
       ...citesB.map((v) => ({ val: v, group: "B" as const })),
     ].sort((a, b) => a.val - b.val);
 
     let rankSumA = 0;
-    for (let i = 0; i < combined.length; i++) {
-      const rank = i + 1;
-      if (combined[i].group === "A") {
-        rankSumA += rank;
+    let tieCorrectionSum = 0;
+    let idxRank = 0;
+    while (idxRank < combined.length) {
+      let endIdx = idxRank;
+      while (endIdx + 1 < combined.length && combined[endIdx + 1].val === combined[idxRank].val) {
+        endIdx++;
       }
+      const tieCount = endIdx - idxRank + 1;
+      if (tieCount > 1) {
+        tieCorrectionSum += Math.pow(tieCount, 3) - tieCount;
+      }
+      const midRank = (idxRank + 1 + (endIdx + 1)) / 2;
+      for (let k = idxRank; k <= endIdx; k++) {
+        if (combined[k].group === "A") rankSumA += midRank;
+      }
+      idxRank = endIdx + 1;
     }
 
-    const uA = rankSumA - (nA * (nA + 1)) / 2;
-    const uB = nA * nB - uA;
+    const uA = Math.max(0, rankSumA - (nA * (nA + 1)) / 2);
+    const uB = Math.max(0, nA * nB - uA);
     const uStat = Math.min(uA, uB);
 
-    // Normal approximation for Z
+    const N_total = nA + nB;
     const meanU = (nA * nB) / 2;
-    const sigmaU = Math.sqrt((nA * nB * (nA + nB + 1)) / 12) || 1;
+    const tieFactor = N_total > 1 ? tieCorrectionSum / (N_total * (N_total - 1)) : 0;
+    const sigmaU = Math.sqrt(Math.max(1e-6, (nA * nB * (N_total + 1 - tieFactor)) / 12)) || 1;
     const zScore = Number(((uStat - meanU) / sigmaU).toFixed(3));
 
     // Approximate two-tailed p-value from standard normal
@@ -466,7 +527,7 @@ export class BibliumBenchmarkingEngine {
     const seDiff = Math.sqrt(seA + seB) || 0.001;
     const tStat = Number((meanDiff / seDiff).toFixed(3));
 
-    // Welch–Satterthwaite degrees of freedom
+    // Welchâ€“Satterthwaite degrees of freedom
     const numDf = Math.pow(seA + seB, 2);
     const denDf = (nA > 1 ? Math.pow(seA, 2) / (nA - 1) : 0) + (nB > 1 ? Math.pow(seB, 2) / (nB - 1) : 0);
     const dfWelch = Math.max(1, Math.round(denDf > 0 ? numDf / denDf : 1));
@@ -611,15 +672,15 @@ export class BibliumBenchmarkingEngine {
         oddsRatio,
         oddsRatioCi95: [orCiLow, orCiHigh],
         interpretation: significant
-          ? `Statistically significant association detected (χ² = ${chi2}, p = ${pVal}, Odds Ratio = ${oddsRatio} [95% CI: ${orCiLow}–${orCiHigh}]).`
-          : `No statistically significant association observed (χ² = ${chi2}, p = ${pVal}).`,
+          ? `Statistically significant association detected (Ï‡Â² = ${chi2}, p = ${pVal}, Odds Ratio = ${oddsRatio} [95% CI: ${orCiLow}â€“${orCiHigh}]).`
+          : `No statistically significant association observed (Ï‡Â² = ${chi2}, p = ${pVal}).`,
       };
     };
 
     // 5a. Collaboration Contingency (MCP vs SCP)
-    const mcpA = this.docsA.filter((d) => (d.country || "").toLowerCase().includes("international") || (d.authors?.length || 0) >= 4).length;
+    const mcpA = this.docsA.filter((d) => this.isMultiCountryDoc(d)).length;
     const scpA = nA - mcpA;
-    const mcpB = this.docsB.filter((d) => (d.country || "").toLowerCase().includes("international") || (d.authors?.length || 0) >= 4).length;
+    const mcpB = this.docsB.filter((d) => this.isMultiCountryDoc(d)).length;
     const scpB = nB - mcpB;
 
     const chiCollab = analyzeContingency2x2(
@@ -648,7 +709,7 @@ export class BibliumBenchmarkingEngine {
       "Elite Paper Representation (Top 10% Combined Citations)",
       this.nameA,
       this.nameB,
-      `Top 10% (≥${eliteCutoff} cites)`,
+      `Top 10% (â‰¥${eliteCutoff} cites)`,
       `Standard (<${eliteCutoff} cites)`,
       eliteA,
       standardA,
@@ -668,10 +729,10 @@ export class BibliumBenchmarkingEngine {
         rankBiserial,
         effectSize,
         interpretation: pValU < 0.05
-          ? `Statistically significant difference in citation distributions (p = ${pValU}, Cliff's δ = ${cliffsDelta} [${effectSize} effect size]).`
-          : `No statistically significant difference in citation distributions (p = ${pValU}, Cliff's δ = ${cliffsDelta}).`,
+          ? `Statistically significant difference in citation distributions (p = ${pValU}, Cliff's Î´ = ${cliffsDelta} [${effectSize} effect size]).`
+          : `No statistically significant difference in citation distributions (p = ${pValU}, Cliff's Î´ = ${cliffsDelta}).`,
         interpretationFa: pValU < 0.05
-          ? `Statistically significant difference in citation distributions confirmed (p = ${pValU}, Cliff's δ = ${cliffsDelta}, ${effectSize} effect).`
+          ? `Statistically significant difference in citation distributions confirmed (p = ${pValU}, Cliff's Î´ = ${cliffsDelta}, ${effectSize} effect).`
           : `No statistically significant difference in citation distributions observed (p = ${pValU}). Null hypothesis not rejected.`,
       },
       kolmogorovSmirnov: {
@@ -682,7 +743,7 @@ export class BibliumBenchmarkingEngine {
         maxDLocation: maxDVal,
         interpretation: ksSignificant
           ? `K-S test indicates distinct cumulative citation distributions (D = ${dStat} > D_crit ${ksCrit}, p = ${ksPVal}), maximal divergence occurs at ${maxDVal} citations.`
-          : `K-S test shows cumulative citation curves follow statistically equivalent shapes (D = ${dStat} ≤ D_crit ${ksCrit}, p = ${ksPVal}).`,
+          : `K-S test shows cumulative citation curves follow statistically equivalent shapes (D = ${dStat} â‰¤ D_crit ${ksCrit}, p = ${ksPVal}).`,
         interpretationFa: ksSignificant
           ? `Kolmogorov-Smirnov test indicates empirical cumulative distribution functions (ECDF) diverge significantly (D = ${dStat}, max divergence at ${maxDVal} citations).`
           : `Empirical cumulative distribution functions of citations are statistically equivalent (D = ${dStat}).`,
@@ -753,7 +814,7 @@ export class BibliumBenchmarkingEngine {
     const setB = new Set(Object.keys(kwFreqB));
     const allKeywords = new Set([...setA, ...setB]);
 
-    // Jaccard similarity: |A ∩ B| / |A ∪ B|
+    // Jaccard similarity: |A âˆ© B| / |A âˆª B|
     let intersectionCount = 0;
     for (const k of setA) {
       if (setB.has(k)) intersectionCount++;
@@ -778,14 +839,34 @@ export class BibliumBenchmarkingEngine {
     const totalTokensA = Object.values(kwFreqA).reduce((a, b) => a + b, 0) || 1;
     const totalTokensB = Object.values(kwFreqB).reduce((a, b) => a + b, 0) || 1;
 
+    const grandTotalTokens = totalTokensA + totalTokensB;
+    let entityChiSquare = 0;
+
     const scoredKeywords = Array.from(allKeywords).map((k) => {
       const fA = kwFreqA[k] || 0;
       const fB = kwFreqB[k] || 0;
+      const rowSum = fA + fB;
+      const expA = (rowSum * totalTokensA) / grandTotalTokens;
+      const expB = (rowSum * totalTokensB) / grandTotalTokens;
+      const resA = expA > 0 ? (fA - expA) / Math.sqrt(expA) : 0;
+      const resB = expB > 0 ? (fB - expB) / Math.sqrt(expB) : 0;
+      if (expA > 0) entityChiSquare += Math.pow(fA - expA, 2) / expA;
+      if (expB > 0) entityChiSquare += Math.pow(fB - expB, 2) / expB;
+
       const probA = (fA + 0.5) / (totalTokensA + 1);
       const probB = (fB + 0.5) / (totalTokensB + 1);
       const logOdds = Math.log(probA / probB);
-      return { keyword: k, freqA: fA, freqB: fB, logOdds };
+      return {
+        keyword: k,
+        freqA: fA,
+        freqB: fB,
+        logOdds,
+        resA: Number(resA.toFixed(2)),
+        resB: Number(resB.toFixed(2)),
+      };
     });
+
+    const cramersV = Number(Math.sqrt(entityChiSquare / Math.max(1, grandTotalTokens)).toFixed(3));
 
     // Top distinctive keywords for Corpus A
     const distinctiveA = scoredKeywords
@@ -797,6 +878,7 @@ export class BibliumBenchmarkingEngine {
         freqA: k.freqA,
         freqB: k.freqB,
         specificity: Number(Math.max(1.1, Math.exp(k.logOdds)).toFixed(2)),
+        pearsonResidual: k.resA,
       }));
 
     // Top distinctive keywords for Corpus B
@@ -809,6 +891,7 @@ export class BibliumBenchmarkingEngine {
         freqA: k.freqA,
         freqB: k.freqB,
         specificity: Number(Math.max(1.1, Math.exp(-k.logOdds)).toFixed(2)),
+        pearsonResidual: k.resB,
       }));
 
     // Shared Bridge Keywords
@@ -830,6 +913,8 @@ export class BibliumBenchmarkingEngine {
       distinctiveKeywordsA: distinctiveA,
       distinctiveKeywordsB: distinctiveB,
       sharedBridgeKeywords: sharedBridge,
+      cramersV,
+      entityChiSquare: Number(entityChiSquare.toFixed(2)),
     };
   }
 

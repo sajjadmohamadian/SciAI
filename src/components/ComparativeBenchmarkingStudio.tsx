@@ -141,6 +141,13 @@ interface BenchmarkReport {
   corpusA: CorpusProfile;
   corpusB: CorpusProfile;
   statistics: BenchmarkStatistics;
+  overlap?: {
+    isOverlapping: boolean;
+    sharedDocsCount: number;
+    unionDocsCount: number;
+    jaccardOverlapPct: number;
+    methodologicalNote: string;
+  };
   thematics: {
     jaccardSimilarity: number;
     cosineSimilarity: number;
@@ -150,13 +157,17 @@ interface BenchmarkReport {
       freqA: number;
       freqB: number;
       specificity: number;
+      pearsonResidual?: number;
     }>;
     distinctiveKeywordsB: Array<{
       keyword: string;
       freqA: number;
       freqB: number;
       specificity: number;
+      pearsonResidual?: number;
     }>;
+    cramersV?: number;
+    entityChiSquare?: number;
     sharedBridgeKeywords: Array<{
       keyword: string;
       freqA: number;
@@ -192,6 +203,8 @@ export function ComparativeBenchmarkingStudio({ datasets }: Props) {
   const [datasetIdB, setDatasetIdB] = useState<string>(
     datasets[1]?.id || "dataset-crispr-2"
   );
+  const [groupMode, setGroupMode] = useState<"datasets" | "subgroup">("datasets");
+  const [splitCriterion, setSplitCriterion] = useState<"open_access" | "temporal" | "high_impact">("open_access");
   const [report, setReport] = useState<BenchmarkReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -211,7 +224,7 @@ export function ComparativeBenchmarkingStudio({ datasets }: Props) {
       const res = await fetch("/api/benchmark/compare", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ datasetIdA, datasetIdB }),
+        body: JSON.stringify({ datasetIdA, datasetIdB, groupMode, splitCriterion }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -291,6 +304,29 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
   return (
     <div className="space-y-6">
       {/* Top Header Card */}
+      {report?.overlap && (
+        <div
+          className={`rounded-2xl border px-4 py-3 text-xs ${
+            report.overlap.isOverlapping
+              ? "border-amber-300 bg-amber-50/80 text-amber-900"
+              : "border-emerald-200 bg-emerald-50/70 text-emerald-900"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-black uppercase tracking-wider">
+              {report.overlap.isOverlapping
+                ? `Umek (2026) Overlap Cover Detected: ${report.overlap.sharedDocsCount} Shared Records (Jaccard = ${report.overlap.jaccardOverlapPct}%)`
+                : "Umek (2026) Partition Check: Disjoint Groups (0 Shared Records)"}
+            </span>
+            {thematics?.cramersV !== undefined && (
+              <span className="rounded-full bg-white/80 px-2.5 py-0.5 font-mono text-[11px] font-bold">
+                Entity χ² = {thematics.entityChiSquare} | Cramér&apos;s V = {thematics.cramersV}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 opacity-90">{report.overlap.methodologicalNote}</p>
+        </div>
+      )}
       <div className="sciai-studio-shell p-6">
         <div className="flex flex-col gap-5">
           <div className="flex items-start gap-3.5">
@@ -317,9 +353,36 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
           </div>
 
           {/* Dataset Pickers */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-border-default bg-surface-canvas px-2.5 py-1 text-xs shadow-card">
-              <span className="shrink-0 font-bold text-brand-600">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-xl border border-border-default bg-surface-muted p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setGroupMode("datasets")}
+                  className={`rounded-lg px-2.5 py-1 transition ${
+                    groupMode === "datasets"
+                      ? "bg-surface-canvas text-brand-700 shadow-xs"
+                      : "text-ink-muted hover:text-ink-primary"
+                  }`}
+                >
+                  Cross-Dataset Comparison
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGroupMode("subgroup")}
+                  className={`rounded-lg px-2.5 py-1 transition ${
+                    groupMode === "subgroup"
+                      ? "bg-surface-canvas text-brand-700 shadow-xs"
+                      : "text-ink-muted hover:text-ink-primary"
+                  }`}
+                >
+                  BiblioGroup Subgroups (Intra-Corpus)
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-border-default bg-surface-canvas px-3 py-1.5 text-xs shadow-card">
+                <span className="shrink-0 font-bold text-brand-600">
                 Corpus A:
               </span>
               <select
@@ -334,25 +397,44 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                 ))}
               </select>
             </div>
-
-            <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
-
-            <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-border-default bg-surface-canvas px-2.5 py-1 text-xs shadow-card">
-              <span className="shrink-0 font-bold text-status-success-text">
-                Corpus B:
-              </span>
-              <select
-                value={datasetIdB}
-                onChange={(e) => setDatasetIdB(e.target.value)}
-                className="min-w-0 max-w-full truncate bg-transparent font-semibold text-ink-primary focus:outline-none sm:max-w-64"
-              >
-                {datasets.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.record_count} docs)
-                  </option>
-                ))}
-              </select>
             </div>
+
+            {groupMode === "datasets" ? (
+              <>
+                <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
+                <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-border-default bg-surface-canvas px-2.5 py-1 text-xs shadow-card">
+                  <span className="shrink-0 font-bold text-status-success-text">
+                    Corpus B:
+                  </span>
+                  <select
+                    value={datasetIdB}
+                    onChange={(e) => setDatasetIdB(e.target.value)}
+                    className="min-w-0 max-w-full truncate bg-transparent font-semibold text-ink-primary focus:outline-none sm:max-w-64"
+                  >
+                    {datasets.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} ({d.record_count} docs)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            ) : (
+              <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50/60 px-2.5 py-1 text-xs shadow-card">
+                <span className="shrink-0 font-bold text-brand-700">
+                  BiblioGroup Rule:
+                </span>
+                <select
+                  value={splitCriterion}
+                  onChange={(e) => setSplitCriterion(e.target.value as any)}
+                  className="bg-transparent font-semibold text-ink-primary focus:outline-none"
+                >
+                  <option value="open_access">Open Access vs. Subscription</option>
+                  <option value="temporal">Recent vs. Earlier Period (Median Year)</option>
+                  <option value="high_impact">Top Citation Quartile vs. Baseline</option>
+                </select>
+              </div>
+            )}
 
             <Button
               type="button"
@@ -2889,7 +2971,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${stats.chiSquareElitePa
                           </span>
                         </div>
                         <span className="tabular-metrics rounded-full bg-brand-500 px-2.5 py-0.5 font-mono text-[10px] font-black text-white">
-                          {kw.specificity}x Specific
+                          {kw.specificity}x {kw.pearsonResidual !== undefined ? `| r=${kw.pearsonResidual > 0 ? "+" : ""}${kw.pearsonResidual}` : ""}
                         </span>
                       </div>
                     ))}
@@ -2924,7 +3006,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${stats.chiSquareElitePa
                           </span>
                         </div>
                         <span className="tabular-metrics rounded-full bg-status-success-text px-2.5 py-0.5 font-mono text-[10px] font-black text-white">
-                          {kw.specificity}x Specific
+                          {kw.specificity}x {kw.pearsonResidual !== undefined ? `| r=${kw.pearsonResidual > 0 ? "+" : ""}${kw.pearsonResidual}` : ""}
                         </span>
                       </div>
                     ))}

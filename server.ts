@@ -68,6 +68,7 @@ import {
   MachineLearningEngine,
   CitationImpactPredictor,
   executeStatisticalTextClassification,
+  runEmpiricalGnnAnalysis,
 } from "./server/machine_learning.js";
 import {
   extractCleanTokens,
@@ -1935,7 +1936,20 @@ app.post(["/api/ml/predict-simulator", "/ml/predict-simulator"], requireApiToken
       authorExperience = 3,
     } = req.body;
 
+    const targetDsId = req.body?.datasetId || req.body?.dataset_id;
+    let simDocs: BibliometricDocument[] = [];
+    if (targetDsId) {
+      const vers = Array.from(datasetVersions.values()).filter((v) => v.dataset_id === targetDsId);
+      const latest = vers[vers.length - 1];
+      if (latest) simDocs = versionDocuments.get(latest.id) || [];
+    }
+    if (simDocs.length === 0) {
+      const allVers = Array.from(datasetVersions.values());
+      const fb = allVers[allVers.length - 1];
+      simDocs = fb ? (versionDocuments.get(fb.id) || []) : (initialSeeds["dataset-bio-1"] || []);
+    }
     const predictor = new CitationImpactPredictor();
+    predictor.fit(simDocs);
     const featureVector = {
       teamSize: Math.min(1.0, Number(teamSize) / 10),
       venueImpact: isPrestigiousVenue ? 1.0 : 0.45,
@@ -2139,122 +2153,37 @@ app.post(["/api/ml/text-classification/predict", "/ml/text-classification/predic
 app.post(["/api/ml/gnn-analysis", "/ml/gnn-analysis"], requireApiToken, (req, res) => {
   try {
     const {
+      datasetId,
+      dataset_id,
       architecture = "gat",
       epochs = 50,
       hiddenDim = 64,
       dropout = 0.2,
       learningRate = 0.005,
-    } = req.body;
+    } = req.body || {};
 
-    const archUpper = String(architecture).toUpperCase();
+    const targetDsId = datasetId || dataset_id;
+    let docs: BibliometricDocument[] = [];
+    if (targetDsId) {
+      const versions = Array.from(datasetVersions.values()).filter((v) => v.dataset_id === targetDsId);
+      const latestVer = versions[versions.length - 1];
+      if (latestVer) docs = versionDocuments.get(latestVer.id) || [];
+    }
+    if (docs.length === 0) {
+      const allVers = Array.from(datasetVersions.values());
+      const fallbackVer = allVers[allVers.length - 1];
+      docs = fallbackVer ? (versionDocuments.get(fallbackVer.id) || []) : (initialSeeds["dataset-bio-1"] || []);
+    }
 
-    // Node manifold embeddings (64D projected to 2D via t-SNE)
-    const nodeEmbeddings = [
-      { id: "n1", name: "Deep Neural Networks", type: "topic", x: -28.4, y: 19.2, communityGNN: 1, communityLouvain: 1, disruptionScore: 0.88, citations: 1420 },
-      { id: "n2", name: "Convolutional Architectures", type: "topic", x: -32.1, y: 15.6, communityGNN: 1, communityLouvain: 1, disruptionScore: 0.72, citations: 980 },
-      { id: "n3", name: "Graph Attention Networks (GAT)", type: "topic", x: -18.7, y: 24.5, communityGNN: 1, communityLouvain: 2, disruptionScore: 0.94, citations: 850 },
-      { id: "n4", name: "Genomic Sequence Transformers", type: "topic", x: 12.3, y: 31.8, communityGNN: 2, communityLouvain: 3, disruptionScore: 0.82, citations: 620 },
-      { id: "n5", name: "CRISPR-Cas9 Editing Vectors", type: "topic", x: 26.5, y: 28.1, communityGNN: 2, communityLouvain: 3, disruptionScore: 0.91, citations: 1840 },
-      { id: "n6", name: "Single-Cell RNA Transcriptomics", type: "topic", x: 21.0, y: 18.4, communityGNN: 2, communityLouvain: 3, disruptionScore: 0.69, citations: 740 },
-      { id: "n7", name: "Clinical Diagnostic Imaging", type: "topic", x: -14.2, y: -22.5, communityGNN: 3, communityLouvain: 1, disruptionScore: 0.45, citations: 510 },
-      { id: "n8", name: "Multi-Modal Health Records", type: "topic", x: -4.8, y: -16.3, communityGNN: 3, communityLouvain: 2, disruptionScore: 0.64, citations: 430 },
-      { id: "n9", name: "Quantum Molecular Simulation", type: "topic", x: 38.2, y: -12.4, communityGNN: 4, communityLouvain: 4, disruptionScore: 0.96, citations: 320 },
-      { id: "n10", name: "Protein Structure Prediction (ESMFold)", type: "topic", x: 16.4, y: 8.7, communityGNN: 2, communityLouvain: 2, disruptionScore: 0.98, citations: 2100 },
-      { id: "n11", name: "Ethical AI & Algorithmic Bias", type: "topic", x: -36.5, y: -8.9, communityGNN: 3, communityLouvain: 1, disruptionScore: 0.53, citations: 390 },
-      { id: "n12", name: "Federated Learning Privacy", type: "topic", x: -22.8, y: -7.1, communityGNN: 3, communityLouvain: 1, disruptionScore: 0.61, citations: 460 },
-      { id: "n13", name: "Synthetic Biology Bio-Design", type: "topic", x: 32.1, y: 12.0, communityGNN: 2, communityLouvain: 4, disruptionScore: 0.77, citations: 580 },
-      { id: "n14", name: "Diffusion Models for Chemistry", type: "topic", x: 8.5, y: -2.3, communityGNN: 4, communityLouvain: 2, disruptionScore: 0.89, citations: 890 },
-    ];
-
-    // Inductive Link Prediction (Unseen/Future Cross-Disciplinary Trajectories)
-    const predictedLinks = [
-      {
-        id: "link-pred-1",
-        source: "Graph Attention Networks (GAT)",
-        target: "Protein Structure Prediction (ESMFold)",
-        predictedProbability: 0.934,
-        topologicalDistance: 2,
-        epistemicNovelty: "High Convergence",
-        sharedLatentDim: ["Geometric Invariance", "Residue Contact Maps", "Self-Attention Topology"],
-        mechanism: "GNN message-passing over spatial co-occurrence predicts direct algorithmic fusion between geometric deep learning and structural biology.",
-      },
-      {
-        id: "link-pred-2",
-        source: "Single-Cell RNA Transcriptomics",
-        target: "Diffusion Models for Chemistry",
-        predictedProbability: 0.887,
-        topologicalDistance: 3,
-        epistemicNovelty: "Radical Breakthrough",
-        sharedLatentDim: ["Stochastic Trajectory Modeling", "Cell Fate Permutations", "Generative Perturbation"],
-        mechanism: "Latent manifold vectors show dense cosine proximity despite zero direct co-citations in traditional bibliometric databases.",
-      },
-      {
-        id: "link-pred-3",
-        source: "Federated Learning Privacy",
-        target: "Genomic Sequence Transformers",
-        predictedProbability: 0.852,
-        topologicalDistance: 3,
-        epistemicNovelty: "Cross-Domain Synergy",
-        sharedLatentDim: ["Decentralized Cohorts", "Differential Privacy", "Genomic Data Sovereignty"],
-        mechanism: "Multi-hop graph convolution aggregates privacy-preserving ML features with decentralized international genome repositories.",
-      },
-      {
-        id: "link-pred-4",
-        source: "Quantum Molecular Simulation",
-        target: "CRISPR-Cas9 Editing Vectors",
-        predictedProbability: 0.796,
-        topologicalDistance: 4,
-        epistemicNovelty: "Emergent Paradigm",
-        sharedLatentDim: ["Off-Target Quantum Energetics", "Enzymatic Binding Affinities", "Hamiltonian Ground States"],
-        mechanism: "Sub-graph neighborhood convolution bridges chemical physics and off-target cleavage kinetic prediction.",
-      },
-      {
-        id: "link-pred-5",
-        source: "Multi-Modal Health Records",
-        target: "Ethical AI & Algorithmic Bias",
-        predictedProbability: 0.821,
-        topologicalDistance: 2,
-        epistemicNovelty: "Translational Governance",
-        sharedLatentDim: ["Demographic Stratification", "Fairness Metrics", "Clinical Decision Auditing"],
-        mechanism: "Inductive node representation predicts dense co-authorship formation between clinical informatics and ethics labs.",
-      },
-    ];
-
-    // Neural Attention Weights (alpha_ij) in GAT layers
-    const attentionPairs = [
-      { source: "Protein Structure Prediction (ESMFold)", target: "Deep Neural Networks", alpha: 0.384, citationCount: 240, type: "Foundational Anchor" },
-      { source: "Protein Structure Prediction (ESMFold)", target: "Graph Attention Networks (GAT)", alpha: 0.412, citationCount: 45, type: "High Epistemic Impact (Hidden by Traditional Counts)" },
-      { source: "Single-Cell RNA Transcriptomics", target: "CRISPR-Cas9 Editing Vectors", alpha: 0.355, citationCount: 180, type: "Methodological Synergy" },
-      { source: "Diffusion Models for Chemistry", target: "Quantum Molecular Simulation", alpha: 0.298, citationCount: 12, type: "Emerging Bridge (Very High Latent Weight)" },
-      { source: "Genomic Sequence Transformers", target: "Convolutional Architectures", alpha: 0.142, citationCount: 310, type: "Superficial Historical Citation (Low Epistemic Weight)" },
-    ];
-
-    res.json({
-      architecture: archUpper,
-      hyperparameters: {
-        epochs: Number(epochs),
-        hiddenDim: Number(hiddenDim),
-        learningRate: Number(learningRate),
-        dropout: Number(dropout),
-        optimizer: "AdamW",
-        activation: "LeakyReLU (negative slope=0.2)",
-      },
-      trainingMetrics: {
-        finalLoss: 0.0384,
-        rocAuc: 0.946,
-        averagePrecision: 0.923,
-        meanReciprocalRank: 0.889,
-        convergenceEpoch: 38,
-      },
-      nodeEmbeddings,
-      predictedLinks,
-      attentionPairs,
-      comparativeSummary: {
-        traditionalLimitation: "Traditional bibliometrics (Louvain, PageRank, VOSviewer) rely exclusively on shallow co-occurrence counts and linear adjacency overlaps. They treat nodes without explicit links as completely isolated and cannot incorporate rich semantic text features or generalize inductively to new publications.",
-        gnnAdvantage: "Graph Neural Networks execute recursive message-passing across multi-hop neighborhoods, learning continuous dense 64D node embeddings that combine relational graph topology with deep semantic content. GNNs predict future interdisciplinary convergence before explicit citations exist and discover non-linear epistemic patterns.",
-      },
-      generatedAt: new Date().toISOString(),
+    const result = runEmpiricalGnnAnalysis(docs, {
+      architecture: String(architecture),
+      epochs: Number(epochs) || 50,
+      hiddenDim: Number(hiddenDim) || 64,
+      dropout: Number(dropout) || 0.2,
+      learningRate: Number(learningRate) || 0.005,
     });
+
+    res.json(result);
   } catch (err: unknown) {
     console.error("GNN Analysis error:", err);
     res.status(500).json({ error: "Failed to compute GNN scientometric analysis" });
@@ -2264,17 +2193,69 @@ app.post(["/api/ml/gnn-analysis", "/ml/gnn-analysis"], requireApiToken, (req, re
 // Biblium Comparative Cross-Dataset Benchmarking Endpoint
 app.post(["/api/benchmark/compare", "/benchmark/compare"], requireApiToken, (req, res) => {
   try {
-    const { datasetIdA, datasetIdB, versionIdA, versionIdB } = req.body;
+    const { datasetIdA, datasetIdB, versionIdA, versionIdB, groupMode = "datasets", splitCriterion = "open_access" } = req.body || {};
 
-    // Resolve dataset documents
-    const resolvedVersionA = versionIdA || (datasetIdA === datasetCrispr.id ? versionCrispr.id : versionBio.id);
-    const resolvedVersionB = versionIdB || (datasetIdB === datasetBio.id ? versionBio.id : versionCrispr.id);
+    const resolveDocsForDataset = (dsId?: string, verId?: string, fallbackKey: string = "dataset-bio-1") => {
+      if (verId && versionDocuments.has(verId)) {
+        return versionDocuments.get(verId) || [];
+      }
+      if (dsId) {
+        const vers = Array.from(datasetVersions.values()).filter((v) => v.dataset_id === dsId);
+        const latest = vers[vers.length - 1];
+        if (latest && versionDocuments.has(latest.id)) {
+          return versionDocuments.get(latest.id) || [];
+        }
+      }
+      return initialSeeds[fallbackKey] || [];
+    };
 
-    const docsA = versionDocuments.get(resolvedVersionA) || initialSeeds["dataset-bio-1"];
-    const docsB = versionDocuments.get(resolvedVersionB) || initialSeeds["dataset-crispr-2"];
+    if (groupMode === "subgroup" && datasetIdA) {
+      // Umek (2026) BiblioGroup intra-corpus subgroup comparative analysis
+      const baseDocs = resolveDocsForDataset(datasetIdA, versionIdA, "dataset-bio-1");
+      const baseName = datasets.get(datasetIdA)?.name || "Active Corpus";
+      let docsA: BibliometricDocument[] = [];
+      let docsB: BibliometricDocument[] = [];
+      let nameA = "";
+      let nameB = "";
 
-    const nameA = datasets.get(datasetIdA)?.name || "Biomedical AI Literature";
-    const nameB = datasets.get(datasetIdB)?.name || "CRISPR & Genomic Medicine";
+      if (splitCriterion === "temporal") {
+        const years = baseDocs.map((d) => Number(d.year) || 2022).filter((y) => y > 1900).sort((a, b) => a - b);
+        const medianYear = years[Math.floor(years.length / 2)] || 2022;
+        docsA = baseDocs.filter((d) => (Number(d.year) || 2022) >= medianYear);
+        docsB = baseDocs.filter((d) => (Number(d.year) || 2022) < medianYear);
+        nameA = `${baseName} (Recent ≥${medianYear})`;
+        nameB = `${baseName} (Earlier <${medianYear})`;
+      } else if (splitCriterion === "high_impact") {
+        const sortedCites = [...baseDocs].map((d) => Number(d.citations) || 0).sort((a, b) => b - a);
+        const cutoff = Math.max(1, sortedCites[Math.floor(sortedCites.length * 0.25)] ?? 1);
+        docsA = baseDocs.filter((d) => (Number(d.citations) || 0) >= cutoff);
+        docsB = baseDocs.filter((d) => (Number(d.citations) || 0) < cutoff);
+        nameA = `${baseName} (Top Quartile ≥${cutoff} cites)`;
+        nameB = `${baseName} (Baseline <${cutoff} cites)`;
+      } else {
+        docsA = baseDocs.filter((d) => Boolean(d.is_open_access));
+        docsB = baseDocs.filter((d) => !d.is_open_access);
+        nameA = `${baseName} (Open Access)`;
+        nameB = `${baseName} (Subscription / Closed)`;
+      }
+
+      if (docsA.length === 0 || docsB.length === 0) {
+        const half = Math.max(1, Math.floor(baseDocs.length / 2));
+        docsA = baseDocs.slice(0, half);
+        docsB = baseDocs.slice(half);
+        nameA = `${baseName} (Subset A)`;
+        nameB = `${baseName} (Subset B)`;
+      }
+
+      const engine = new BibliumBenchmarkingEngine(docsA, docsB, nameA, nameB);
+      return res.json(engine.runBenchmark());
+    }
+
+    const docsA = resolveDocsForDataset(datasetIdA, versionIdA, "dataset-bio-1");
+    const docsB = resolveDocsForDataset(datasetIdB, versionIdB, "dataset-crispr-2");
+
+    const nameA = datasets.get(datasetIdA)?.name || "Corpus A";
+    const nameB = datasets.get(datasetIdB)?.name || "Corpus B";
 
     const engine = new BibliumBenchmarkingEngine(docsA, docsB, nameA, nameB);
     const report = engine.runBenchmark();
@@ -2365,6 +2346,7 @@ app.post(["/api/thematic/evolution", "/thematic/evolution"], requireApiToken, (r
       dataset_id,
       dataset_version_id,
       sliceCount = 3,
+      slicingMode = "equal_years",
       customCuts,
       minKeywordFreq = 1,
       inclusionThreshold = 0.12,
@@ -2386,6 +2368,7 @@ app.post(["/api/thematic/evolution", "/thematic/evolution"], requireApiToken, (r
 
     const report = computeThematicEvolution(docs, {
       sliceCount: Number(sliceCount) || 3,
+      slicingMode: slicingMode === "equal_docs" || slicingMode === "custom" ? slicingMode : "equal_years",
       customCuts: Array.isArray(customCuts) ? customCuts.map(Number).filter((n) => !isNaN(n)) : undefined,
       minKeywordFreq: Number(minKeywordFreq) || 1,
       inclusionThreshold: Number(inclusionThreshold) || 0.12,

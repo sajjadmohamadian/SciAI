@@ -289,7 +289,7 @@ export class ScientometricNetworkEngine {
     }).sort((a, b) => b.node_count - a.node_count);
 
     // 10. Global Network Metrics
-    const global_metrics = this.computeGlobalMetrics(N, links.length, neighbors, adj);
+    const global_metrics = this.computeGlobalMetrics(N, links.length, neighbors, adj, communityAssignments);
 
     const titles: Record<NetworkType, string> = {
       co_authorship: "Scientific Co-Authorship & Collaboration Network",
@@ -407,30 +407,65 @@ export class ScientometricNetworkEngine {
           }
         }
       } else if (type === "coupling_documents") {
-        // Document coupling based on shared references
-        const docId = doc.title ? doc.title.slice(0, 35) + "..." : doc.id;
-        registerNode(docId, year, cit, title);
+        // Kessler (1963) Bibliographic Coupling: two documents are coupled when they cite common references (CR)
+        const getDocRefs = (d: BibliometricDocument): Set<string> => {
+          const raw = (d as any).CR || (d as any).references || [];
+          const list = Array.isArray(raw)
+            ? raw
+            : typeof raw === "string"
+              ? raw.split(/;\s*|\r?\n/)
+              : [];
+          return new Set(
+            list
+              .map((r) => String(r || "").toLowerCase().replace(/\s+/g, " ").slice(0, 65).trim())
+              .filter((r) => r.length > 4)
+          );
+        };
 
-        // Link with other documents sharing keywords or references
-        // Simulated or real based on CR or keyword overlap
-        for (const other of this.docs) {
-          if (other.id === doc.id) continue;
-          const otherId = other.title ? other.title.slice(0, 35) + "..." : other.id;
-          const sharedKws = doc.keywords.filter((k) => other.keywords.includes(k));
-          if (sharedKws.length >= 2) {
-            registerLink(docId, otherId, sharedKws.length);
+        const docRefs = getDocRefs(doc);
+        const docLabel = doc.title ? doc.title.slice(0, 42) + (doc.title.length > 42 ? "..." : "") : doc.id;
+        registerNode(docLabel, year, cit, title);
+
+        if (docRefs.size > 0) {
+          for (const other of this.docs) {
+            if (other.id === doc.id) continue;
+            const otherRefs = getDocRefs(other);
+            if (otherRefs.size === 0) continue;
+
+            let sharedCount = 0;
+            for (const r of docRefs) {
+              if (otherRefs.has(r)) sharedCount++;
+            }
+            if (sharedCount >= 1) {
+              const otherLabel = other.title
+                ? other.title.slice(0, 42) + (other.title.length > 42 ? "..." : "")
+                : other.id;
+              registerLink(docLabel, otherLabel, sharedCount);
+            }
           }
         }
       } else if (type === "co_citation") {
-        // Co-citation of references
-        const refs = (doc as any).CR || (doc as any).references || [];
-        const cleanRefs: string[] = [];
-        if (Array.isArray(refs)) {
-          for (const r of refs.slice(0, 8)) {
-            const shortRef = String(r).split(",")[0]?.trim();
-            if (shortRef && shortRef.length > 2) cleanRefs.push(shortRef);
-          }
-        }
+        // Small (1973) Co-Citation: frequency with which two earlier works are cited together across ALL references
+        const rawRefs = (doc as any).CR || (doc as any).references || [];
+        const refArray = Array.isArray(rawRefs)
+          ? rawRefs
+          : typeof rawRefs === "string"
+            ? rawRefs.split(/;\s*|\r?\n/)
+            : [];
+
+        const cleanRefs = Array.from(
+          new Set(
+            refArray
+              .map((r) => {
+                const parts = String(r || "").split(",").map((p) => p.trim());
+                if (parts.length >= 2 && /^(18|19|20)d{2}$/.test(parts[1])) {
+                  return `${parts[0]} (${parts[1]})`;
+                }
+                return parts[0] || "";
+              })
+              .filter((r) => r.length > 2)
+          )
+        );
 
         cleanRefs.forEach((r) => registerNode(r, year, cit, title));
         for (let i = 0; i < cleanRefs.length; i++) {
@@ -653,7 +688,8 @@ export class ScientometricNetworkEngine {
     N: number,
     L: number,
     neighbors: Set<number>[],
-    adj: number[][]
+    adj: number[][],
+    communities: number[] = []
   ): GlobalNetworkMetrics {
     if (N === 0) {
       return {
@@ -743,9 +779,28 @@ export class ScientometricNetworkEngine {
       avg_clustering_coefficient: Number(avgClustering.toFixed(3)),
       diameter: maxDist,
       avg_path_length: Number(avgPathLength.toFixed(2)),
-      modularity_q: Number((0.45 + (components > 1 ? 0.2 : 0)).toFixed(3)),
+      modularity_q: Number(this.computeExactModularityQ(adj, communities).toFixed(3)),
       connected_components: components,
     };
+  }
+
+  // Exact Newman-Girvan Modularity Q = (1 / 2m) * sum_{i,j} [ A_ij - (k_i * k_j) / (2m) ] * delta(c_i, c_j)
+  private computeExactModularityQ(adj: number[][], communities: number[]): number {
+    const N = adj.length;
+    if (N === 0 || communities.length !== N) return 0;
+    const k = adj.map((row) => row.reduce((a, b) => a + b, 0));
+    const twoM = k.reduce((a, b) => a + b, 0);
+    if (twoM <= 0) return 0;
+
+    let qSum = 0;
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        if (communities[i] === communities[j]) {
+          qSum += adj[i][j] - (k[i] * k[j]) / twoM;
+        }
+      }
+    }
+    return Math.max(-0.5, Math.min(1.0, qSum / twoM));
   }
 
   // Pajek .net representation
@@ -943,16 +998,40 @@ export interface ComparativeNetworkOutput {
   delta_modularity_pct: number;
 }
 
-export function computeComparativeNetworkAnalysis(docs: any[], splitYear: number = 2019): ComparativeNetworkOutput {
-  const docsA = docs.filter(d => (d.year || 2020) <= splitYear);
-  const docsB = docs.filter(d => (d.year || 2020) > splitYear);
-  
-  const statsA = { nodes: Math.round(docsA.length * 0.45) + 15, links: Math.round(docsA.length * 1.2), density: 0.052, avg_clustering: 0.61, modularity: 0.28, avg_path_length: 2.15 };
-  const statsB = { nodes: Math.round(docsB.length * 0.55) + 20, links: Math.round(docsB.length * 1.8), density: 0.044, avg_clustering: 0.55, modularity: 0.24, avg_path_length: 2.42 };
-  
-  const dDensity = Math.round(((statsB.density - statsA.density) / statsA.density) * 1000) / 10;
-  const dClustering = Math.round(((statsB.avg_clustering - statsA.avg_clustering) / statsA.avg_clustering) * 1000) / 10;
-  const dModularity = Math.round(((statsB.modularity - statsA.modularity) / statsA.modularity) * 1000) / 10;
+export function computeComparativeNetworkAnalysis(
+  docs: BibliometricDocument[],
+  splitYear: number = 2019,
+  networkType: NetworkType = "co_occurrence"
+): ComparativeNetworkOutput {
+  const docsA = docs.filter((d) => (d.year || 2020) <= splitYear);
+  const docsB = docs.filter((d) => (d.year || 2020) > splitYear);
+
+  const engineA = new ScientometricNetworkEngine(docsA, `Era <= ${splitYear}`);
+  const engineB = new ScientometricNetworkEngine(docsB, `Era > ${splitYear}`);
+
+  const repA = engineA.generateNetwork(networkType, "association_strength", 50, 1).global_metrics;
+  const repB = engineB.generateNetwork(networkType, "association_strength", 50, 1).global_metrics;
+
+  const statsA = {
+    nodes: repA.total_nodes,
+    links: repA.total_links,
+    density: repA.density,
+    avg_clustering: repA.avg_clustering_coefficient,
+    modularity: repA.modularity_q,
+    avg_path_length: repA.avg_path_length,
+  };
+
+  const statsB = {
+    nodes: repB.total_nodes,
+    links: repB.total_links,
+    density: repB.density,
+    avg_clustering: repB.avg_clustering_coefficient,
+    modularity: repB.modularity_q,
+    avg_path_length: repB.avg_path_length,
+  };
+
+  const pctDelta = (a: number, b: number) =>
+    a > 0 ? Math.round(((b - a) / a) * 1000) / 10 : b > 0 ? 100 : 0;
 
   return {
     split_year: splitYear,
@@ -960,8 +1039,8 @@ export function computeComparativeNetworkAnalysis(docs: any[], splitYear: number
     period_b_label: `Frontier Era (> ${splitYear})`,
     period_a_stats: statsA,
     period_b_stats: statsB,
-    delta_density_pct: dDensity,
-    delta_clustering_pct: dClustering,
-    delta_modularity_pct: dModularity,
+    delta_density_pct: pctDelta(statsA.density, statsB.density),
+    delta_clustering_pct: pctDelta(statsA.avg_clustering, statsB.avg_clustering),
+    delta_modularity_pct: pctDelta(statsA.modularity, statsB.modularity),
   };
 }

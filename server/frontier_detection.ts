@@ -1,4 +1,4 @@
-import { BibliometricDocument } from "../src/types.js";
+﻿import { BibliometricDocument } from "../src/types.js";
 
 // ================= TYPES =================
 export interface KleinbergBurstItem {
@@ -187,7 +187,7 @@ export function computeKleinbergBursts(
 
     // 2. Title meaningful n-grams / words
     if (d.title) {
-      const words = d.title.split(/[\s,.:;()\-–—"'/]+/);
+      const words = d.title.split(/[\s,.:;()\-â€“â€”"'/]+/);
       for (const raw of words) {
         const cw = cleanWord(raw);
         if (cw.length >= 4 && !STOP_WORDS.has(cw)) {
@@ -495,7 +495,7 @@ export function computeSleepingBeauties(
 ): SleepingBeautyOutput {
   const minSleep = options.minSleepYears ?? 3;
   const beautyThresh = options.beautyThreshold ?? 2.0;
-  const minCitations = options.minTotalCitations ?? 15;
+  const minCitations = options.minTotalCitations ?? 5;
 
   const validDocs = docs.filter(
     (d) => d.year && typeof d.year === "number" && d.year > 1900 && (d.citations || 0) >= minCitations

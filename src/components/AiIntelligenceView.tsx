@@ -807,13 +807,11 @@ You can ask me questions such as:
                         <div className="flex items-start justify-between gap-3">
                           <span
                             className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                              item.quadrant === "High Novelty / Low Feasibility"
+                              item.quadrant.startsWith("High Novelty / Low Feasibility")
                                 ? "border-brand-200 bg-brand-50 text-brand-700"
-                                : item.quadrant ===
-                                    "High Novelty / High Feasibility"
+                                : item.quadrant.startsWith("High Novelty / High Feasibility")
                                   ? "border-status-success-border bg-status-success-bg text-status-success-text"
-                                  : item.quadrant ===
-                                      "Low Novelty / High Feasibility"
+                                  : item.quadrant.startsWith("Low Novelty / High Feasibility")
                                     ? "border-status-info-border bg-status-info-bg text-status-info-text"
                                     : "border-status-warning-border bg-status-warning-bg text-status-warning-text"
                             }`}
@@ -1541,5 +1539,3 @@ You can ask me questions such as:
     </div>
   );
 }
-
-

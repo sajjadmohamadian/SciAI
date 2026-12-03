@@ -107,15 +107,15 @@ export async function autoBuildOrcidCorpus(orcid: string): Promise<{ datasetId: 
           doc.year ?? null,
           doc.source || "",
           doc.doi || "",
-          doc.abstract || "",
-          Array.isArray(doc.author_keywords) ? doc.author_keywords.join("; ") : "",
-          Array.isArray(doc.index_keywords) ? doc.index_keywords.join("; ") : "",
-          Array.isArray(doc.references) ? doc.references.join("\n") : "",
-          Number(doc.cited_by || 0),
+          doc.AB || "",
+          Array.isArray(doc.DE) ? doc.DE.join("; ") : "",
+          Array.isArray(doc.ID) ? doc.ID.join("; ") : "",
+          Array.isArray(doc.CR) ? doc.CR.join("\n") : "",
+          Number(doc.TC || 0),
           doc.document_type || "Article",
           doc.language || "English",
           Array.isArray(doc.affiliations) ? doc.affiliations.join("; ") : "",
-          doc.country || "",
+          Array.isArray(doc.countries) ? doc.countries.join("; ") : "",
           JSON.stringify(doc)
         );
       }

@@ -1,4 +1,4 @@
-export interface Project {
+﻿export interface Project {
   id: string;
   name?: string;
   description?: string;
@@ -16,6 +16,7 @@ export interface Dataset {
   created_at?: string;
   status?: string;
   file_path?: string;
+  latest_version_id?: string;
 }
 
 export interface DatasetVersion {
@@ -172,14 +173,14 @@ export interface Analysis {
     parameters?: Record<string, unknown>;
     records?: ResultRecord[];
     count?: number;
-    scalarEntries?: Array<[string, unknown]>;
+    scalarEntries?: Array<[string, any]>;
     metadata?: Record<string, unknown>;
     ai_interpretation?: string;
     [key: string]: unknown;
   };
 }
 
-export type ResultRecord = Record<string, unknown>;
+export type ResultRecord = Record<string, any>;
 
 export interface DashboardResponse {
   project?: Project;
@@ -229,6 +230,13 @@ export interface CanonicalDocument {
   institutions?: string[]; // Standardized universities, research institutes, hospitals
   reprint_address?: string; // Corresponding author address
   countries?: string[]; // Countries associated with the document
+  title?: string;
+  authors?: string[];
+  year?: number;
+  source?: string;
+  citations?: number;
+  doi?: string;
+  keywords?: string[];
 }
 
 export interface BibliometricDocument extends CanonicalDocument {
@@ -248,6 +256,9 @@ export interface BibliometricDocument extends CanonicalDocument {
   reprint_address?: string;
   countries?: string[];
   country?: string;
+  is_open_access?: boolean;
+  author_keywords?: string[];
+  source_database?: string;
 }
 
 export interface DataHealthMetrics {
@@ -536,6 +547,7 @@ export interface RPYSSpectroscopyPoint {
     citations: number;
     historicalRole: string;
   }>;
+  landmarkCitations?: Array<{ authorYear: string; title: string; source: string; citations: number; historicalRole: string }>;
 }
 
 export interface RPYSOutput {
@@ -558,6 +570,7 @@ export interface RPYSOutput {
       citations: number;
       historicalRole: string;
     }>;
+    breakoutWorks?: Array<{ authorYear: string; title: string; source: string; citations: number; historicalRole: string }>;
   }>;
 }
 
@@ -956,10 +969,3 @@ export interface PrismaAIReport {
   limitationsAndBiases: string[];
   recommendationsForAuthors: string[];
 }
-
-
-
-
-
-
-

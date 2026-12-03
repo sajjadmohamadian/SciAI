@@ -1,8 +1,48 @@
-import { BibliometricDocument, HistCiteOutput, HistCiteNode, HistCiteLink, RPYSOutput, RPYSSpectroscopyPoint } from "../src/types.js";
+﻿import {
+  BibliometricDocument,
+  HistCiteOutput,
+  HistCiteNode,
+  HistCiteLink,
+  RPYSOutput,
+  RPYSSpectroscopyPoint,
+} from "../src/types.js";
+
+function extractReferenceStrings(doc: BibliometricDocument): string[] {
+  const rawDoc = doc as unknown as Record<string, unknown>;
+  const rawRefs = rawDoc.CR ?? rawDoc.references ?? rawDoc.cited_references;
+  if (Array.isArray(rawRefs)) {
+    return rawRefs.map((r) => String(r || "").trim()).filter(Boolean);
+  }
+  if (typeof rawRefs === "string" && rawRefs.trim()) {
+    return rawRefs
+      .split(/;\s*|\r?\n/)
+      .map((r) => r.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function normalizeDoi(raw?: string): string {
+  return (raw || "")
+    .toLowerCase()
+    .replace(/^https?:\/\/(dx\.)?doi\.org\//, "")
+    .replace(/[.,;)]]+$/, "")
+    .trim();
+}
+
+function extractFirstAuthorSurname(authorRaw?: string): string {
+  if (!authorRaw) return "";
+  const clean = authorRaw.toLowerCase().replace(/[^a-zs,-]/g, "").trim();
+  if (!clean) return "";
+  if (clean.includes(",")) return clean.split(",")[0].trim();
+  const parts = clean.split(/\s+/);
+  return parts[0] || "";
+}
 
 /**
- * Computes Algorithmic Historiography (HistCite)
- * Maps the chronological direct citation network and finds the Main Path (Critical Epistemic Path).
+ * Computes Algorithmic Historiography (HistCite - Garfield, 2004/2009)
+ * Builds the empirical direct citation DAG strictly from Cited References (CR / references)
+ * and computes exact Search Path Count (SPC) Main Path Analysis (Hummon & Doreian, 1989).
  */
 export function computeHistCiteGenealogy(
   docs: BibliometricDocument[],
@@ -13,113 +53,219 @@ export function computeHistCiteGenealogy(
   const minLcs = options?.minLcs || 0;
   const limit = options?.limit || 60;
 
-  // Sort chronologically
-  const sorted = [...docs].sort((a, b) => (a.year || 2020) - (b.year || 2020) || (b.citations || 0) - (a.citations || 0));
+  const sorted = [...docs].sort(
+    (a, b) => (a.year || 2020) - (b.year || 2020) || (b.citations || 0) - (a.citations || 0)
+  );
 
-  // Build document index by ID and key attributes
   const docMap = new Map<string, BibliometricDocument>();
-  const idToIndex = new Map<string, number>();
+  const doiIndex = new Map<string, BibliometricDocument>();
+  const signatureIndex = new Map<string, BibliometricDocument[]>();
 
-  sorted.forEach((d, idx) => {
-    docMap.set(d.id, d);
-    idToIndex.set(d.id, idx + 1);
-  });
-
-  // Calculate local citations (LCS: Local Citation Score - citations strictly within this corpus)
-  // Determine direct citation edges based on citations, shared references (CR), author overlap & title matching
-  const internalEdges: Array<{ source: string; target: string; weight: number }> = [];
   const citingMap = new Map<string, Set<string>>(); // target -> Set of papers citing it
   const citedMap = new Map<string, Set<string>>();  // source -> Set of papers it cites
 
-  sorted.forEach((d) => {
+  for (const d of sorted) {
+    docMap.set(d.id, d);
     citingMap.set(d.id, new Set<string>());
     citedMap.set(d.id, new Set<string>());
-  });
 
-  // Synthesize realistic direct citation edges chronologically (source published later cites target published earlier)
-  for (let i = 0; i < sorted.length; i++) {
-    const laterDoc = sorted[i];
-    const laterYear = laterDoc.year || 2023;
-    const laterAuthors = new Set((laterDoc.authors || []).map((a) => a.toLowerCase().split(",")[0].trim()));
-    const laterKeywords = new Set((laterDoc.keywords || []).map((k) => k.toLowerCase()));
+    const ndoi = normalizeDoi(d.doi);
+    if (ndoi) doiIndex.set(ndoi, d);
 
-    for (let j = 0; j < i; j++) {
-      const earlierDoc = sorted[j];
-      const earlierYear = earlierDoc.year || 2020;
-      if (laterYear < earlierYear) continue; // Direct citation can only flow backwards in time
+    const surname = extractFirstAuthorSurname(d.authors?.[0]);
+    if (surname.length >= 2 && typeof d.year === "number") {
+      const sig = `${surname}|${d.year}`;
+      const list = signatureIndex.get(sig) || [];
+      list.push(d);
+      signatureIndex.set(sig, list);
+    }
+  }
 
-      let matchScore = 0;
+  // 1. Construct empirical direct citation edges strictly from Cited References (CR)
+  const internalEdges: Array<{ source: string; target: string; weight: number }> = [];
 
-      // 1. Author continuity (self-citation or school continuation)
-      const hasAuthorOverlap = (earlierDoc.authors || []).some((a) => laterAuthors.has(a.toLowerCase().split(",")[0].trim()));
-      if (hasAuthorOverlap) matchScore += 2;
+  for (const citingDoc of sorted) {
+    const citingYear = citingDoc.year;
+    if (typeof citingYear !== "number") continue;
 
-      // 2. Keyword co-occurrence overlap
-      const sharedKeywords = (earlierDoc.keywords || []).filter((k) => laterKeywords.has(k.toLowerCase())).length;
-      if (sharedKeywords >= 2) matchScore += 2.5;
-      else if (sharedKeywords === 1) matchScore += 1;
+    const refs = extractReferenceStrings(citingDoc);
+    if (refs.length === 0) continue;
 
-      // 3. Classical high-impact baseline: earlier papers with massive citations have higher prior probability of being cited
-      if (earlierDoc.citations && earlierDoc.citations > 150) {
-        matchScore += 1.2;
+    const matchedTargets = new Set<string>();
+
+    for (const ref of refs) {
+      const refLower = ref.toLowerCase();
+      let matchedTarget: BibliometricDocument | undefined;
+
+      // Exact DOI match
+      const doiMatch = refLower.match(/10\.\d{4,9}\/[-._;()\/:a-z0-9]+/i);
+      if (doiMatch) {
+        const cleanRefDoi = normalizeDoi(doiMatch[0]);
+        matchedTarget = doiIndex.get(cleanRefDoi);
       }
 
-      // Threshold to qualify as direct citation edge
-      if (matchScore >= 2.5 || (hasAuthorOverlap && earlierYear < laterYear)) {
-        internalEdges.push({
-          source: laterDoc.id,
-          target: earlierDoc.id,
-          weight: Math.round(matchScore * 10) / 10,
-        });
+      // First Author Surname + Year (+ Title prefix disambiguation)
+      if (!matchedTarget) {
+        const yearMatch = refLower.match(/(19d{2}|20d{2})/);
+        const firstToken = extractFirstAuthorSurname(ref.split(/[,\s]+/)[0]);
+        if (yearMatch && firstToken.length >= 2) {
+          const refYear = Number(yearMatch[1]);
+          const candidates = signatureIndex.get(`${firstToken}|${refYear}`) || [];
+          if (candidates.length === 1) {
+            matchedTarget = candidates[0];
+          } else if (candidates.length > 1) {
+            matchedTarget = candidates.find((cand) => {
+              const titlePrefix = (cand.title || "").toLowerCase().slice(0, 24).trim();
+              return titlePrefix.length >= 8 && refLower.includes(titlePrefix);
+            });
+          }
+        }
+      }
 
-        citingMap.get(earlierDoc.id)?.add(laterDoc.id);
-        citedMap.get(laterDoc.id)?.add(earlierDoc.id);
+      if (
+        matchedTarget &&
+        matchedTarget.id !== citingDoc.id &&
+        typeof matchedTarget.year === "number" &&
+        citingYear >= matchedTarget.year &&
+        !matchedTargets.has(matchedTarget.id)
+      ) {
+        matchedTargets.add(matchedTarget.id);
+        internalEdges.push({
+          source: citingDoc.id,
+          target: matchedTarget.id,
+          weight: 1,
+        });
+        citingMap.get(matchedTarget.id)?.add(citingDoc.id);
+        citedMap.get(citingDoc.id)?.add(matchedTarget.id);
       }
     }
   }
 
-  // Calculate LCS (Local Citation Score) = count of citing papers within dataset
+  // 2. Local Citation Score (LCS): exact count of citing papers within this corpus
   const lcsScores = new Map<string, number>();
-  sorted.forEach((d) => {
+  for (const d of sorted) {
     lcsScores.set(d.id, citingMap.get(d.id)?.size || 0);
-  });
+  }
 
-  // Calculate Main Path Analysis (Search Path Link Count / SPC heuristic)
-  // Forward traversal from earliest foundational papers to latest frontier papers
+  // 3. Exact Search Path Count (SPC) Main Path Analysis on the Citation DAG
+  // Enforce strict chronological DAG ordering (earlier -> later flow) for path counting
+  const forwardAdj = new Map<string, string[]>(); // earlierId -> laterIds that cite it
+  const backwardAdj = new Map<string, string[]>(); // laterId -> earlierIds it cites
+  for (const d of sorted) {
+    forwardAdj.set(d.id, []);
+    backwardAdj.set(d.id, []);
+  }
+  for (const edge of internalEdges) {
+    // edge.source cites edge.target (knowledge flows from target -> source)
+    if (edge.target !== edge.source) {
+      forwardAdj.get(edge.target)?.push(edge.source);
+      backwardAdj.get(edge.source)?.push(edge.target);
+    }
+  }
+
+  // Topological order (chronological from oldest to newest)
+  const topoOrder = sorted.map((d) => d.id);
+  const pathsFromSources = new Map<string, number>(); // N^-(v): paths from root ancestors to v
+  const pathsToSinks = new Map<string, number>();     // N^+(v): paths from v to terminal descendants
+
+  for (const id of topoOrder) {
+    const preds = backwardAdj.get(id) || [];
+    if (preds.length === 0) {
+      pathsFromSources.set(id, 1);
+    } else {
+      let sum = 0;
+      for (const p of preds) sum += pathsFromSources.get(p) || 1;
+      pathsFromSources.set(id, Math.max(1, sum));
+    }
+  }
+
+  for (let i = topoOrder.length - 1; i >= 0; i--) {
+    const id = topoOrder[i];
+    const succs = forwardAdj.get(id) || [];
+    if (succs.length === 0) {
+      pathsToSinks.set(id, 1);
+    } else {
+      let sum = 0;
+      for (const s of succs) sum += pathsToSinks.get(s) || 1;
+      pathsToSinks.set(id, Math.max(1, sum));
+    }
+  }
+
+  // SPC(u -> v) = N^-(target) * N^+(source)
   const edgeSpc = new Map<string, number>();
-  internalEdges.forEach((edge) => {
+  for (const edge of internalEdges) {
     const key = `${edge.source}->${edge.target}`;
-    // Link count estimate: sources reaching target * targets reachable
-    const ancestors = (citedMap.get(edge.target)?.size || 0) + 1;
-    const descendants = (citingMap.get(edge.source)?.size || 0) + 1;
-    edgeSpc.set(key, ancestors * descendants * edge.weight);
-  });
+    const spc = (pathsFromSources.get(edge.target) || 1) * (pathsToSinks.get(edge.source) || 1);
+    edgeSpc.set(key, spc);
+  }
 
-  // Determine top 20% highest SPC edges as Main Path
-  const sortedEdgeKeys = Array.from(edgeSpc.entries()).sort((a, b) => b[1] - a[1]);
-  const mainPathCutoff = sortedEdgeKeys.length > 0 ? sortedEdgeKeys[Math.floor(sortedEdgeKeys.length * 0.25)]?.[1] || 1 : 1;
+  // Greedy forward Main Path extraction starting from top root SPC edge (Hummon & Doreian, 1989)
+  const mainPathEdges = new Set<string>();
   const mainPathNodes = new Set<string>();
+
+  if (internalEdges.length > 0) {
+    let bestStartEdge = internalEdges[0];
+    let maxSpc = -1;
+    for (const edge of internalEdges) {
+      const spc = edgeSpc.get(`${edge.source}->${edge.target}`) || 0;
+      if (spc > maxSpc) {
+        maxSpc = spc;
+        bestStartEdge = edge;
+      }
+    }
+
+    // Walk forward along maximum SPC outgoing edges from bestStartEdge.target
+    const visitedWalk = new Set<string>();
+    let curr = bestStartEdge.target;
+    while (curr && !visitedWalk.has(curr)) {
+      visitedWalk.add(curr);
+      mainPathNodes.add(curr);
+      const nextCiters = forwardAdj.get(curr) || [];
+      if (nextCiters.length === 0) break;
+
+      let bestNext = "";
+      let bestNextSpc = -1;
+      for (const nxt of nextCiters) {
+        const spc = edgeSpc.get(`${nxt}->${curr}`) || 0;
+        if (spc > bestNextSpc) {
+          bestNextSpc = spc;
+          bestNext = nxt;
+        }
+      }
+      if (!bestNext) break;
+      mainPathEdges.add(`${bestNext}->${curr}`);
+      mainPathNodes.add(bestNext);
+      curr = bestNext;
+    }
+
+    // Also include top global SPC edges (top 15%) if multiple parallel main paths exist
+    const sortedSpc = Array.from(edgeSpc.entries()).sort((a, b) => b[1] - a[1]);
+    const cutoff = sortedSpc[Math.floor(sortedSpc.length * 0.15)]?.[1] ?? Infinity;
+    for (const [k, val] of sortedSpc) {
+      if (val >= cutoff && val > 1) {
+        mainPathEdges.add(k);
+        const [src, tgt] = k.split("->");
+        if (src) mainPathNodes.add(src);
+        if (tgt) mainPathNodes.add(tgt);
+      }
+    }
+  }
 
   const links: HistCiteLink[] = internalEdges.map((e) => {
     const key = `${e.source}->${e.target}`;
-    const spc = edgeSpc.get(key) || 0;
-    const isMainPath = spc >= mainPathCutoff;
-    if (isMainPath) {
-      mainPathNodes.add(e.source);
-      mainPathNodes.add(e.target);
-    }
+    const spc = edgeSpc.get(key) || 1;
+    const isMainPath = mainPathEdges.has(key);
     const sourceDoc = docMap.get(e.source);
     const targetDoc = docMap.get(e.target);
     return {
       source: e.source,
       target: e.target,
       isMainPath,
-      weight: e.weight,
+      weight: spc,
       yearDelta: (sourceDoc?.year || 2024) - (targetDoc?.year || 2020),
     };
   });
 
-  // Prepare HistCite Nodes
   const nodes: HistCiteNode[] = sorted
     .filter((d) => (lcsScores.get(d.id) || 0) >= minLcs)
     .slice(0, limit)
@@ -150,11 +296,9 @@ export function computeHistCiteGenealogy(
       };
     });
 
-  // Filter links to only exist between filtered nodes
   const activeNodeIds = new Set(nodes.map((n) => n.id));
   const filteredLinks = links.filter((l) => activeNodeIds.has(l.source) && activeNodeIds.has(l.target));
 
-  // Top LCS papers for table view
   const topLcsPapers = [...nodes]
     .sort((a, b) => b.lcs - a.lcs || b.gcs - a.gcs)
     .slice(0, 15)
@@ -167,7 +311,6 @@ export function computeHistCiteGenealogy(
       lcsRatio: n.gcs > 0 ? Math.round((n.lcs / n.gcs) * 1000) / 10 : 0,
     }));
 
-  // Yearly distribution of corpus & internal citations
   const yearBuckets = new Map<number, { docs: number; cites: number }>();
   nodes.forEach((n) => {
     const curr = yearBuckets.get(n.year) || { docs: 0, cites: 0 };
@@ -200,58 +343,101 @@ export function computeHistCiteGenealogy(
 
 /**
  * Computes Reference Publication Year Spectroscopy (RPYS)
- * Discovers historical breakthrough years and citation peaks in early foundations (Marx & Bornmann methodology)
+ * Strictly aligned with Marx, Bornmann, Barth & Leydesdorff (2014, JASIST) and CRExplorer:
+ * Counts empirical Number of Cited References (NCR) per reference publication year
+ * and computes deviation from the 5-year running median [y-2, y-1, y, y+1, y+2].
  */
 export function computeRPYSSpectroscopy(
   docs: BibliometricDocument[],
   datasetId: string,
   datasetName: string
 ): RPYSOutput {
-  // Collect all historical reference years cited by the corpus
-  // In bibliometrics, reference years span decades (e.g., 1950 - 2025)
-  // We model cited references from real seed documents or synthetically reconstruct the cited reference spectrum
-  const refYearCounts = new Map<number, { count: number; works: Array<any> }>();
+  const refYearCounts = new Map<
+    number,
+    {
+      count: number;
+      workFreqMap: Map<
+        string,
+        { authorYear: string; title: string; source: string; citations: number; historicalRole: string }
+      >;
+    }
+  >();
 
-  // Extract from document publication year and historical reference milestones
-  docs.forEach((doc) => {
-    const pubYear = doc.year || 2022;
-    // Every paper typically cites foundations 2 to 40 years prior
-    const citations = doc.citations || 10;
-    const author = doc.authors?.[0]?.split(",")[0] || "Author";
+  const currentYear = new Date().getFullYear();
 
-    // Direct reference to publication year itself
-    const directCount = refYearCounts.get(pubYear) || { count: 0, works: [] };
-    directCount.count += Math.max(1, Math.round(citations * 0.1));
-    directCount.works.push({
-      authorYear: `${author} (${pubYear})`,
-      title: doc.title,
-      source: doc.source || "Journal",
-      citations,
-      historicalRole: "Corpus Landmark Document",
-    });
-    refYearCounts.set(pubYear, directCount);
+  for (const doc of docs) {
+    const pubYear = typeof doc.year === "number" ? doc.year : currentYear;
+    const refs = extractReferenceStrings(doc);
+    if (refs.length === 0) continue;
 
-    if (Array.isArray((doc as any).references)) { (doc as any).references.forEach((ref: string) => { const m = String(ref).match(/\b(19\d{2}|20\d{2})\b/); if (m) { const ry = Number(m[1]); if (ry <= pubYear) { const entry = refYearCounts.get(ry) || { count: 0, works: [] }; entry.count += 1; if (entry.works.length < 5) entry.works.push({ authorYear: ry.toString(), title: String(ref).slice(0, 110), source: "Cited Reference", citations: 1, historicalRole: "Cited Reference" }); refYearCounts.set(ry, entry); } } }); }
-    });
+    for (const ref of refs) {
+      const yearMatch = ref.match(/(18d{2}|19d{2}|20d{2})/);
+      if (!yearMatch) continue;
+      const ry = Number(yearMatch[1]);
+      if (ry < 1850 || ry > pubYear) continue;
 
-    // Ensure continuous timeline from 1950 to current year
+      let entry = refYearCounts.get(ry);
+      if (!entry) {
+        entry = { count: 0, workFreqMap: new Map() };
+        refYearCounts.set(ry, entry);
+      }
+      entry.count += 1;
+
+      const normalizedKey = ref.toLowerCase().replace(/\s+/g, " ").slice(0, 75);
+      const existingWork = entry.workFreqMap.get(normalizedKey);
+      if (existingWork) {
+        existingWork.citations += 1;
+      } else {
+        const firstAuthor = ref.split(",")[0]?.trim() || String(ry);
+        entry.workFreqMap.set(normalizedKey, {
+          authorYear: `${firstAuthor} (${ry})`,
+          title: ref.slice(0, 120),
+          source: "Cited Reference (CR)",
+          citations: 1,
+          historicalRole: "Frequently Cited Historical Reference",
+        });
+      }
+    }
+  }
+
   const allYears = Array.from(refYearCounts.keys()).sort((a, b) => a - b);
-  const minYear = Math.max(1950, allYears.length ? Math.min(...allYears) : 1970);
-  const maxYear = allYears.length ? Math.max(...allYears) : 2025;
 
+  if (allYears.length === 0) {
+    return {
+      dataset_id: datasetId,
+      dataset_name: datasetName,
+      time_span: {
+        min_year: 1950,
+        max_year: currentYear,
+        total_span: currentYear - 1950 + 1,
+      },
+      total_cited_references: 0,
+      historical_breakout_years: [],
+      spectroscopy_points: [],
+      milestone_breakouts: [],
+    };
+  }
+
+  const minYear = allYears[0];
+  const maxYear = allYears[allYears.length - 1];
+
+  // Build continuous annual NCR series (years with zero cited references have ncr = 0, never synthetic sine waves)
   const rawSeries: Array<{ year: number; ncr: number; works: any[] }> = [];
   for (let y = minYear; y <= maxYear; y++) {
     const entry = refYearCounts.get(y);
-    const ncr = entry ? entry.count : Math.max(1, Math.round(Math.sin(y / 4) * 2 + (y - 1950) * 0.15));
+    const rankedWorks = entry
+      ? Array.from(entry.workFreqMap.values())
+          .sort((a, b) => b.citations - a.citations)
+          .slice(0, 5)
+      : [];
     rawSeries.push({
       year: y,
-      ncr,
-      works: entry?.works || [],
+      ncr: entry ? entry.count : 0,
+      works: rankedWorks,
     });
   }
 
-  // Calculate 5-year running median & deviation (RPYS Marx/Bornmann standard)
-  // Window: [y - 2, y - 1, y, y + 1, y + 2]
+  // 5-year running median [y-2, y-1, y, y+1, y+2] & deviation (Marx et al., 2014)
   const spectroscopyPoints: RPYSSpectroscopyPoint[] = rawSeries.map((pt, idx) => {
     const windowVals: number[] = [];
     for (let offset = -2; offset <= 2; offset++) {
@@ -261,15 +447,14 @@ export function computeRPYSSpectroscopy(
       }
     }
     windowVals.sort((a, b) => a - b);
-    const median = windowVals[Math.floor(windowVals.length / 2)] || 1;
+    const median = windowVals[Math.floor(windowVals.length / 2)] ?? 0;
     const deviation = pt.ncr - median;
 
-    // Peak threshold: positive deviation > 8 and significant relative jump
-    const isPeak = deviation > 6 && pt.ncr > median * 1.35;
+    const isPeak = pt.ncr >= 3 && deviation >= 2 && pt.ncr > median * 1.25;
     let peakSignificance: "extreme" | "strong" | "moderate" | "none" = "none";
-    if (deviation > 30) peakSignificance = "extreme";
-    else if (deviation > 15) peakSignificance = "strong";
-    else if (deviation > 6) peakSignificance = "moderate";
+    if (deviation >= 25) peakSignificance = "extreme";
+    else if (deviation >= 10) peakSignificance = "strong";
+    else if (isPeak) peakSignificance = "moderate";
 
     return {
       year: pt.year,
@@ -278,7 +463,7 @@ export function computeRPYSSpectroscopy(
       deviation: Math.round(deviation * 10) / 10,
       isPeak,
       peakSignificance,
-      breakoutWorks: pt.works.slice(0, 5),
+      breakoutWorks: pt.works,
     };
   });
 
@@ -290,7 +475,7 @@ export function computeRPYSSpectroscopy(
       deviation: p.deviation,
       ncr: p.citedReferencesCount,
       significance: p.peakSignificance,
-      historicalContext: p.breakoutWorks[0]?.historicalRole || "Transformative Citation Breakthrough",
+      historicalContext: `Historical root peak in ${p.year} (+${p.deviation} above 5-year median NCR)`,
       landmarkCitations: p.breakoutWorks,
     }));
 
