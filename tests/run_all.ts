@@ -47,6 +47,7 @@ const testFiles = [
   path.resolve("tests/prisma_flow.test.ts"),
   path.resolve("tests/prisma_dedup.test.ts"),
   path.resolve("tests/prisma_api.test.ts"),
+  path.resolve("tests/multi_tenant.test.ts"),
 ];
 
 console.log(`Starting SciAI Test Runner (${testFiles.length} test files)...`);

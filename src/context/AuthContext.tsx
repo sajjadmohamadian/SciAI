@@ -8,6 +8,8 @@ export type AuthUser = {
   role: "admin" | "user";
   active: boolean;
   must_change_password: boolean;
+  organization_id?: string;
+  organization_name?: string;
   created_at: string;
   orcid?: string | null;
   display_name?: string | null;

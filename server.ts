@@ -184,6 +184,28 @@ app.use((_req, res, next) => {
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   next();
 });
+const getRequestOrgId = (req: express.Request): string => {
+  const session = requestSession(req);
+  if (session?.user?.organizationId) return session.user.organizationId;
+  return "org-default";
+};
+
+const canAccessDataset = (req: express.Request, ds: Dataset | null | undefined): boolean => {
+  if (!ds) return false;
+  if (!userAuthEnabled()) return true;
+  const session = requestSession(req);
+  if (!session) return true; // Integration token path
+  const dsOrg = ds.organization_id || "org-default";
+  if (dsOrg !== session.user.organizationId) return false;
+  if (ds.visibility === "private" && ds.owner_user_id && ds.owner_user_id !== session.user.id && session.user.role !== "admin") {
+    return false;
+  }
+  return true;
+};
+
+const listAccessibleDatasets = (req: express.Request): Dataset[] => {
+  return Array.from(datasets.values()).filter((d) => canAccessDataset(req, d));
+};
 const requireAdminIfUserAuth: express.RequestHandler = (req, res, next) => {
   if (userAuthEnabled()) return requireAdmin(req, res, next);
   return next();
@@ -2612,9 +2634,7 @@ app.get(["/api/projects/:project_id", "/projects/:project_id"], (req, res) => {
 // Project dashboard
 app.get(["/api/projects/:project_id/dashboard", "/projects/:project_id/dashboard"], (req, res) => {
   const p = projects.get(req.params.project_id) || defaultProject;
-  const projectDatasets = Array.from(datasets.values()).filter(
-    (d) => !d.project_id || d.project_id === p.id
-  );
+  const projectDatasets = listAccessibleDatasets(req).filter((d) => !d.project_id || d.project_id === p.id);
   const projectAnalyses = Array.from(analyses.values()).filter(
     (a) => !a.project_id || a.project_id === p.id
   );
@@ -2646,7 +2666,7 @@ app.get(["/api/projects/:project_id/overview", "/projects/:project_id/overview"]
 
 // Datasets
 app.get(["/api/datasets", "/datasets"], (req, res) => {
-  res.json(Array.from(datasets.values()));
+  res.json(listAccessibleDatasets(req));
 });
 
 app.get(["/api/projects/:project_id/datasets", "/projects/:project_id/datasets"], (req, res) => {
@@ -2655,7 +2675,7 @@ app.get(["/api/projects/:project_id/datasets", "/projects/:project_id/datasets"]
 
 app.get(["/api/datasets/:dataset_id", "/datasets/:dataset_id"], (req, res) => {
   const d = getAuthoritativeDataset(req.params.dataset_id);
-  if (!d) return res.status(404).json({ error: "Dataset not found" });
+  if (!d || !canAccessDataset(req, d)) return res.status(404).json({ error: "Dataset not found" });
   res.json(d);
 });
 
@@ -2689,7 +2709,7 @@ app.post(["/api/datasets/bulk-delete", "/datasets/bulk-delete"], requireApiToken
   }
 
   const datasetIds = ids as string[];
-  const missingIds = datasetIds.filter((id) => !getAuthoritativeDataset(id));
+  const missingIds = datasetIds.filter((id) => { const d = getAuthoritativeDataset(id); return !d || !canAccessDataset(req, d); });
   if (missingIds.length > 0) {
     return res.status(404).json({ error: "Dataset not found", dataset_ids: missingIds });
   }
@@ -2710,10 +2730,25 @@ app.post(["/api/datasets/bulk-delete", "/datasets/bulk-delete"], requireApiToken
 });
 
 // Delete dataset and all associated versions, documents, and references atomically
+app.patch(["/api/datasets/:dataset_id/visibility", "/datasets/:dataset_id/visibility"], requireApiToken, (req, res) => {
+  const ds = getAuthoritativeDataset(req.params.dataset_id);
+  if (!ds || !canAccessDataset(req, ds)) {
+    return res.status(404).json({ error: "Dataset not found" });
+  }
+  const session = requestSession(req);
+  if (session && ds.owner_user_id && ds.owner_user_id !== session.user.id && session.user.role !== "admin") {
+    return res.status(403).json({ error: "Only the dataset owner or organization admin can change visibility" });
+  }
+  const visibility = req.body?.visibility === "private" ? "private" : "organization";
+  const updated: Dataset = { ...ds, visibility };
+  datasets.set(updated.id, updated);
+  upsertDataset(updated);
+  res.json(updated);
+});
 app.delete(["/api/datasets/:dataset_id", "/datasets/:dataset_id"], requireApiToken, requireAdminIfUserAuth, (req, res) => {
   const datasetId = req.params.dataset_id;
   const ds = getAuthoritativeDataset(datasetId);
-  if (!ds) {
+  if (!ds || !canAccessDataset(req, ds)) {
     return res.status(404).json({ error: "Dataset not found" });
   }
 
@@ -2819,6 +2854,9 @@ app.post(["/api/datasets/upload", "/datasets/upload"], requireUploadPermission, 
       const newDataset: Dataset = {
         id: newDatasetId,
         project_id: defaultProject.id,
+        organization_id: getRequestOrgId(req),
+        owner_user_id: requestSession(req)?.user.id,
+        visibility: req.body?.visibility === "private" ? "private" : "organization",
         name: `${cleanName} (${resolvedSource})`,
         source: resolvedSource,
         record_count: documents.length,

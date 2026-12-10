@@ -1,5 +1,6 @@
-﻿export interface Project {
+export interface Project {
   id: string;
+  organization_id?: string;
   name?: string;
   description?: string;
   created_at?: string;
@@ -7,6 +8,9 @@
 
 export interface Dataset {
   id: string;
+  organization_id?: string;
+  owner_user_id?: string;
+  visibility?: "organization" | "private";
   project_id?: string;
   name?: string;
   description?: string;

@@ -1,7 +1,7 @@
 import express from "express";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { autoBuildOrcidCorpus, buildOrcidAuthorizeUrl, exchangeOrcidCode, isOrcidOAuthConfigured } from "./orcidOAuth.js";
-import {
+import { getOrganization,
   authenticateUser, authenticateWithOrcid, linkOrcidToUser, changePassword, createSession, createUser, csrfForToken, deleteUser,
   getSession, getUser, listUsers, resetPassword, redeemResetToken, revokeSession, updateUser,
   type AuthSession, type AuthUser,
@@ -23,7 +23,8 @@ export function requestSession(req: express.Request): AuthSession | null {
   return (req as express.Request & { authSession?: AuthSession }).authSession || getSession(cookieToken(req) || "");
 }
 export function safeUser(user: AuthUser) {
-  return { id: user.id, email: user.email, role: user.role, active: user.status === "active", must_change_password: user.mustChangePassword, created_at: user.createdAt, orcid: user.orcid ?? null, display_name: user.displayName ?? null };
+  const org = getOrganization(user.organizationId);
+  return { id: user.id, email: user.email, role: user.role, active: user.status === "active", must_change_password: user.mustChangePassword, organization_id: user.organizationId, organization_name: org?.name || user.organizationId, created_at: user.createdAt, orcid: user.orcid ?? null, display_name: user.displayName ?? null };
 }
 function equal(a: string, b: string): boolean { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); }
 export function originAllowed(req: express.Request): boolean {
@@ -191,15 +192,15 @@ export function createAuthRouter(): express.Router {
     catch (error) { errorResponse(res, error); }
   });
   router.use("/admin", requireSession, csrfGuard, requireAdmin);
-  router.get("/admin/users", (_req, res) => res.json({ users: listUsers().map(safeUser) }));
+  router.get("/admin/users", (req, res) => { const actor = requestSession(req)!.user; res.json({ users: listUsers(actor.organizationId).map(safeUser) }); });
   router.post("/admin/users", async (req, res) => {
-    try { const user = await createUser({ email: req.body?.email, password: req.body?.password, role: req.body?.role || "user", mustChangePassword: true }, requestSession(req)!.user.id); res.status(201).json({ user: safeUser(user) }); }
+    try { const actor = requestSession(req)!.user; const user = await createUser({ email: req.body?.email, password: req.body?.password, role: req.body?.role || "user", mustChangePassword: true, organizationId: actor.organizationId }, actor.id); res.status(201).json({ user: safeUser(user) }); }
     catch (error) { errorResponse(res, error); }
   });
   router.patch("/admin/users/:id", (req, res) => {
     try {
       const actor = requestSession(req)!.user;
-      if (!getUser(req.params.id)) return res.status(404).json({ error: "Account not found" });
+      const targetUser = getUser(req.params.id); if (!targetUser || targetUser.organizationId !== actor.organizationId) return res.status(404).json({ error: "Account not found" });
       const { active, role } = req.body || {};
       if (active !== undefined && typeof active !== "boolean") return res.status(400).json({ error: "active must be a boolean" });
       if (role !== undefined && role !== "admin" && role !== "user") return res.status(400).json({ error: "Invalid role" });
@@ -208,7 +209,7 @@ export function createAuthRouter(): express.Router {
       res.json({ user: safeUser(user) });
     } catch (error) { errorResponse(res, error); }
   });
-  router.delete("/admin/users/:id", (req, res) => { try { const actor = requestSession(req)!.user; if (actor.id === req.params.id) return res.status(400).json({ error: "You cannot remove your own account" }); if (!deleteUser(req.params.id, actor.id)) return res.status(404).json({ error: "Account not found" }); res.json({ success: true }); } catch (error) { errorResponse(res, error); } });
+  router.delete("/admin/users/:id", (req, res) => { try { const actor = requestSession(req)!.user; const target = getUser(req.params.id); if (!target || target.organizationId !== actor.organizationId) return res.status(404).json({ error: "Account not found" }); if (actor.id === req.params.id) return res.status(400).json({ error: "You cannot remove your own account" }); if (!deleteUser(req.params.id, actor.id)) return res.status(404).json({ error: "Account not found" }); res.json({ success: true }); } catch (error) { errorResponse(res, error); } });
   router.post("/admin/users/:id/password-reset", (req, res) => { try { const result = resetPassword(req.params.id, requestSession(req)!.user.id); res.json({ reset_token: result.token, expires_at: result.expiresAt }); } catch (error) { errorResponse(res, error); } });
   return router;
 }

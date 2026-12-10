@@ -446,6 +446,7 @@ function WorkspaceApp() {
           onOpenUpload={() => setModal("upload")}
           onLogout={authEnabled ? () => void logout() : undefined}
           userRole={user?.role}
+          organizationName={user?.organization_name}
           userOrcid={user?.orcid}
           syncingOrcid={syncingOrcid}
           onSyncMyOrcid={handleSyncMyOrcid}

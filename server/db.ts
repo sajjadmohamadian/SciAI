@@ -53,6 +53,22 @@ export function migrateAuthSchema(db: DatabaseSync): void {
       db.exec('ALTER TABLE auth_users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK (must_change_password IN (0, 1))');
     }
     if (!columns('auth_audit_logs').has('actor_id')) db.exec('ALTER TABLE auth_audit_logs ADD COLUMN actor_id TEXT');
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS organizations (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        slug TEXT NOT NULL UNIQUE,
+        plan TEXT NOT NULL DEFAULT 'enterprise',
+        created_at TEXT NOT NULL
+      );
+    `);
+    db.prepare(
+      "INSERT OR IGNORE INTO organizations (id, name, slug, plan, created_at) VALUES ('org-default', 'Default Research Workspace', 'default', 'enterprise', ?)"
+    ).run(new Date().toISOString());
+    if (!columns('auth_users').has('organization_id')) {
+      db.exec("ALTER TABLE auth_users ADD COLUMN organization_id TEXT NOT NULL DEFAULT 'org-default'");
+    }
+    db.exec("CREATE INDEX IF NOT EXISTS idx_auth_users_org ON auth_users(organization_id)");
     // Old scrypt session digests cannot be converted without the bearer secret. Fail closed.
     db.prepare("UPDATE auth_sessions SET revoked_at = ? WHERE revoked_at IS NULL AND token_hash NOT LIKE 'sha256:%'").run(new Date().toISOString());
     db.exec(`
@@ -265,6 +281,7 @@ export function initDb(dbFilePath: string = DEFAULT_DB_PATH): DatabaseSync {
   // 4. idx_analyses_version_id: indexes analyses by dataset_version_id (critical for cleaning analyses on dataset/version deletion)
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_datasets_project_id ON datasets(json_extract(data, '$.project_id'));
+    CREATE INDEX IF NOT EXISTS idx_datasets_org_id ON datasets(json_extract(data, '$.organization_id'));
     CREATE INDEX IF NOT EXISTS idx_versions_dataset_id ON dataset_versions(json_extract(data, '$.dataset_id'));
     CREATE INDEX IF NOT EXISTS idx_analyses_project_id ON analyses(json_extract(data, '$.project_id'));
     CREATE INDEX IF NOT EXISTS idx_analyses_version_id ON analyses(json_extract(data, '$.dataset_version_id'));

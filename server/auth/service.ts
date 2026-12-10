@@ -9,6 +9,7 @@ export interface AuthUser {
   id: string; email: string; role: AuthRole; status: AuthStatus;
   createdAt: string; updatedAt: string; lastLoginAt: string | null;
   mustChangePassword: boolean;
+  organizationId: string;
   orcid?: string | null;
   displayName?: string | null;
 }
@@ -23,7 +24,7 @@ export interface AuditRecord {
   success: boolean; metadata: Record<string, unknown>; createdAt: string;
 }
 export interface BootstrapOptions { email?: string; password?: string; }
-export interface CreateUserOptions { email: string; password: string; role?: AuthRole; status?: AuthStatus; mustChangePassword?: boolean; }
+export interface CreateUserOptions { email: string; password: string; role?: AuthRole; status?: AuthStatus; mustChangePassword?: boolean; organizationId?: string; }
 
 const DEFAULT_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
 const RESET_TTL_MS = 1000 * 60 * 60;
@@ -31,7 +32,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 // Fixed, structurally valid dummy credential: missing accounts still perform one full scrypt.
 const DUMMY_HASH = `scrypt$${Buffer.alloc(16, 71).toString("base64url")}$${Buffer.alloc(64, 93).toString("base64url")}`;
-type UserRow = { id: string; email: string; password_hash: string; role: AuthRole; status: AuthStatus; created_at: string; updated_at: string; last_login_at: string | null; must_change_password: number; orcid?: string | null; display_name?: string | null };
+type UserRow = { id: string; email: string; password_hash: string; role: AuthRole; status: AuthStatus; created_at: string; updated_at: string; last_login_at: string | null; must_change_password: number; organization_id?: string; orcid?: string | null; display_name?: string | null };
 type SessionRow = { id: string; user_id: string; created_at: string; expires_at: string; revoked_at: string | null; metadata: string; };
 type ResetRow = { id: string; user_id: string; expires_at: string; used_at: string | null };
 type AuditRow = { id: string; user_id: string | null; actor_id: string | null; action: string; success: number; metadata: string; created_at: string };
@@ -85,7 +86,7 @@ function safeMetadata(metadata: Record<string, unknown>): Record<string, unknown
   return safe;
 }
 function userFromRow(row: UserRow): AuthUser {
-  return { id: row.id, email: row.email, role: row.role, status: row.status, createdAt: row.created_at, updatedAt: row.updated_at, lastLoginAt: row.last_login_at, mustChangePassword: row.must_change_password === 1, orcid: row.orcid ?? null, displayName: row.display_name ?? null };
+  return { id: row.id, email: row.email, role: row.role, status: row.status, createdAt: row.created_at, updatedAt: row.updated_at, lastLoginAt: row.last_login_at, mustChangePassword: row.must_change_password === 1, organizationId: row.organization_id || 'org-default', orcid: row.orcid ?? null, displayName: row.display_name ?? null };
 }
 function getUserRow(db: DatabaseSync, id: string): UserRow | undefined { return db.prepare("SELECT * FROM auth_users WHERE id = ?").get(id) as UserRow | undefined; }
 function audit(db: DatabaseSync, action: string, userId: string | null, success: boolean, metadata: Record<string, unknown> = {}, actorId?: string): void {
@@ -190,13 +191,33 @@ export async function createUser(options: CreateUserOptions, actorId?: string): 
   const passwordHash = await hashPassword(options.password); const db = getDb();
   return runTransaction(db, () => {
     const timestamp = now(); const id = randomUUID();
-    db.prepare("INSERT INTO auth_users (id,email,password_hash,role,status,created_at,updated_at,must_change_password) VALUES (?,?,?,?,?,?,?,?)").run(id, email, passwordHash, role, status, timestamp, timestamp, options.mustChangePassword ? 1 : 0);
+    const orgId = (options.organizationId || "org-default").trim() || "org-default";
+    db.prepare("INSERT OR IGNORE INTO organizations (id, name, slug, plan, created_at) VALUES (?, ?, ?, 'enterprise', ?)").run(orgId, orgId === "org-default" ? "Default Research Workspace" : orgId, orgId, timestamp);
+    db.prepare("INSERT INTO auth_users (id,email,password_hash,role,status,created_at,updated_at,must_change_password,organization_id) VALUES (?,?,?,?,?,?,?,?,?)").run(id, email, passwordHash, role, status, timestamp, timestamp, options.mustChangePassword ? 1 : 0, orgId);
     audit(db, "user_created", id, true, { role, status }, actorId);
     return userFromRow(getUserRow(db, id)!);
   });
 }
 export function getUser(userId: string): AuthUser | null { const row = getUserRow(getDb(), userId); return row ? userFromRow(row) : null; }
-export function listUsers(): AuthUser[] { return (getDb().prepare("SELECT * FROM auth_users ORDER BY created_at ASC").all() as UserRow[]).map(userFromRow); }
+export function listUsers(organizationId?: string): AuthUser[] {
+  const rows = organizationId
+    ? (getDb().prepare("SELECT * FROM auth_users WHERE organization_id = ? ORDER BY created_at ASC").all(organizationId) as UserRow[])
+    : (getDb().prepare("SELECT * FROM auth_users ORDER BY created_at ASC").all() as UserRow[]);
+  return rows.map(userFromRow);
+}
+export function getOrganization(id: string): { id: string; name: string; slug: string; plan: string } | null {
+  const row = getDb().prepare("SELECT id, name, slug, plan FROM organizations WHERE id = ?").get(id) as { id: string; name: string; slug: string; plan: string } | undefined;
+  return row ?? null;
+}
+export function createOrganization(params: { id?: string; name: string; slug: string; plan?: string }) {
+  const db = getDb();
+  const id = params.id || `org-${randomUUID().slice(0, 8)}`;
+  const timestamp = now();
+  db.prepare("INSERT INTO organizations (id, name, slug, plan, created_at) VALUES (?, ?, ?, ?, ?)").run(
+    id, params.name.trim(), params.slug.trim().toLowerCase(), params.plan || "enterprise", timestamp
+  );
+  return { id, name: params.name.trim(), slug: params.slug.trim().toLowerCase(), plan: params.plan || "enterprise", createdAt: timestamp };
+}
 function protectLastAdmin(db: DatabaseSync, row: UserRow, role: AuthRole, status: AuthStatus): void {
   if (row.role === "admin" && row.status === "active" && (role !== "admin" || status !== "active")) {
     const { count } = db.prepare("SELECT COUNT(*) AS count FROM auth_users WHERE role='admin' AND status='active'").get() as { count: number };

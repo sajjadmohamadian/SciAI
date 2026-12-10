@@ -1,7 +1,7 @@
 import React from "react";
 import { BRAND } from "../brand.js";
 import { NavTab } from "./Sidebar.js";
-import { Menu, LogOut, RefreshCw, Plus, Database } from "lucide-react";
+import { Menu, LogOut, RefreshCw, Plus, Database, Building2 } from "lucide-react";
 import { Dataset } from "../types.js";
 
 interface Props {
@@ -14,6 +14,7 @@ interface Props {
   datasets?: Dataset[];
   selectedDatasetId?: string;
   onSelectDataset?: (id: string) => void;
+  organizationName?: string | null;
   userOrcid?: string | null;
   syncingOrcid?: boolean;
   onSyncMyOrcid?: () => void;
@@ -27,6 +28,7 @@ export function Header({
   datasets = [],
   selectedDatasetId,
   onSelectDataset,
+  organizationName,
   userOrcid,
   syncingOrcid,
   onSyncMyOrcid,
@@ -81,6 +83,15 @@ export function Header({
         </div>
 
         <div className="flex shrink-0 items-center gap-2.5">
+          {organizationName && (
+            <div
+              title="Active Organization Workspace"
+              className="hidden lg:flex items-center gap-1.5 rounded-xl border border-brand-500/20 bg-brand-500/10 px-2.5 py-1.5 text-xs font-bold text-brand-700"
+            >
+              <Building2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="max-w-44 truncate">{organizationName}</span>
+            </div>
+          )}
           {datasets.length > 0 && onSelectDataset && (
             <div className="hidden md:flex items-center gap-1.5 rounded-xl border border-border-default bg-surface-subtle px-2.5 py-1.5 text-xs">
               <Database className="h-3.5 w-3.5 shrink-0 text-brand-500" />
