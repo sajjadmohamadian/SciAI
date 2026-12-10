@@ -1,4 +1,4 @@
-﻿import "./server/environment.js";
+import "./server/environment.js";
 import dns from "dns";
 dns.setDefaultResultOrder("ipv4first");
 import express from "express";
@@ -51,7 +51,7 @@ import {
 } from "./server/ai/service.js";
 import { AiProviderError } from "./server/ai/types.js";
 import { ensureBootstrap } from "./server/auth/service.js";
-import { createAuthRouter, requestSession, userAuthEnabled, acceptSession } from "./server/auth/http.js";
+import { createAuthRouter, requestSession, userAuthEnabled, acceptSession, requireAdmin } from "./server/auth/http.js";
 import {
   parseAnyDatabaseSource,
   detectDatabaseFormat,
@@ -177,6 +177,17 @@ import {
 } from "./server/db.js";
 
 const app = express();
+app.set("trust proxy", 1);
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  next();
+});
+const requireAdminIfUserAuth: express.RequestHandler = (req, res, next) => {
+  if (userAuthEnabled()) return requireAdmin(req, res, next);
+  return next();
+};
 
 // Safe server binding configuration:
 // Defaults to localhost for safe local development. Binds to HOST if specified.
@@ -375,10 +386,6 @@ const PUBLIC_UPLOAD_MAX_ATTEMPTS = 20;
 const publicUploadRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 const getRequestIp = (req: express.Request) => {
-  const forwardedFor = req.headers["x-forwarded-for"];
-  if (typeof forwardedFor === "string" && forwardedFor.trim()) {
-    return forwardedFor.split(",")[0].trim();
-  }
   return req.ip || req.socket.remoteAddress || "unknown";
 };
 
@@ -1895,6 +1902,23 @@ if (hasAnyData(sciaiDb)) {
 
 // First-party identity routes precede the global research-data gate.
 app.use("/api", createAuthRouter());
+const COMPUTE_RATE_WINDOW_MS = 5 * 60 * 1000;
+const COMPUTE_MAX_REQUESTS = 80;
+const computeRateBuckets = new Map<string, { count: number; resetAt: number }>();
+const rateLimitHeavyCompute: express.RequestHandler = (req, res, next) => {
+  const now = Date.now();
+  for (const [k, b] of computeRateBuckets) if (b.resetAt <= now) computeRateBuckets.delete(k);
+  const key = getRequestIp(req);
+  const bucket = computeRateBuckets.get(key) || { count: 0, resetAt: now + COMPUTE_RATE_WINDOW_MS };
+  if (bucket.count >= COMPUTE_MAX_REQUESTS || (!computeRateBuckets.has(key) && computeRateBuckets.size >= 10000)) {
+    res.setHeader("Retry-After", "300");
+    return res.status(429).json({ error: "Too many AI/ML compute requests. Please wait before retrying." });
+  }
+  bucket.count += 1;
+  computeRateBuckets.set(key, bucket);
+  next();
+};
+app.use(["/api/ai", "/ai", "/api/ml", "/ml"], rateLimitHeavyCompute);
 app.use((req, res, next) => {
   if (!userAuthEnabled() || req.path === "/api/health" || req.path === "/health") return next();
   // Protect all research aliases, including previously unguarded GET routes, not static assets.
@@ -2656,7 +2680,7 @@ function evictDeletedDatasets(results: ReturnType<typeof deleteDatasetsCascadeTr
   }
 }
 
-app.post(["/api/datasets/bulk-delete", "/datasets/bulk-delete"], requireApiToken, (req, res) => {
+app.post(["/api/datasets/bulk-delete", "/datasets/bulk-delete"], requireApiToken, requireAdminIfUserAuth, (req, res) => {
   const ids: unknown = req.body?.dataset_ids;
   if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100 ||
       ids.some((id) => typeof id !== "string" || !id.trim() || id.length > 256) ||
@@ -2686,7 +2710,7 @@ app.post(["/api/datasets/bulk-delete", "/datasets/bulk-delete"], requireApiToken
 });
 
 // Delete dataset and all associated versions, documents, and references atomically
-app.delete(["/api/datasets/:dataset_id", "/datasets/:dataset_id"], requireApiToken, (req, res) => {
+app.delete(["/api/datasets/:dataset_id", "/datasets/:dataset_id"], requireApiToken, requireAdminIfUserAuth, (req, res) => {
   const datasetId = req.params.dataset_id;
   const ds = getAuthoritativeDataset(datasetId);
   if (!ds) {
@@ -4489,9 +4513,8 @@ app.post("/api/ai/citation-context", requireApiToken, async (req, res) => {
       }
     }
 
-    if (!targetDocs.length) {
-      targetDocs = initialSeeds["dataset-bio-1"] || [];
-    }
+    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const samplePapers = targetDocs.slice(0, 15).map((d) => ({
       title: d.title,
@@ -4522,9 +4545,8 @@ app.post("/api/ai/rag-chat", requireApiToken, async (req, res) => {
       }
     }
 
-    if (!corpusDocs.length) {
-      corpusDocs = initialSeeds["dataset-bio-1"] || [];
-    }
+    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (!dataset_id && !corpusDocs.length) { corpusDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const analysesSummary = Array.from(analyses.values()).map((a) => ({
       name: a.name,
@@ -4608,9 +4630,8 @@ app.post(["/api/historical/histcite", "/historical/histcite"], requireApiToken, 
       }
     }
 
-    if (!targetDocs.length) {
-      targetDocs = initialSeeds["dataset-bio-1"] || [];
-    }
+    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = computeHistCiteGenealogy(
       targetDocs,
@@ -4642,9 +4663,8 @@ app.post(["/api/historical/rpys", "/historical/rpys"], requireApiToken, (req, re
       }
     }
 
-    if (!targetDocs.length) {
-      targetDocs = initialSeeds["dataset-bio-1"] || [];
-    }
+    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = computeRPYSSpectroscopy(
       targetDocs,
@@ -4675,9 +4695,8 @@ app.post(["/api/collaboration/geo", "/collaboration/geo"], requireApiToken, (req
       }
     }
 
-    if (!targetDocs.length) {
-      targetDocs = initialSeeds["dataset-bio-1"] || [];
-    }
+    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = computeGeographicCollaboration(
       targetDocs,
@@ -4708,9 +4727,8 @@ app.post(["/api/collaboration/geopolitical-flow", "/collaboration/geopolitical-f
       }
     }
 
-    if (!targetDocs.length) {
-      targetDocs = initialSeeds["dataset-bio-1"] || [];
-    }
+    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = computeCrossBorderGeopoliticalFlow(
       targetDocs,
@@ -4741,9 +4759,8 @@ app.post("/api/ai/research-gap-matrix", requireApiToken, async (req, res) => {
       }
     }
 
-    if (!targetDocs.length) {
-      targetDocs = initialSeeds["dataset-bio-1"] || [];
-    }
+    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = await generateResearchGapMatrix(
       dataset_id || "default",
@@ -4775,9 +4792,8 @@ app.post("/api/ai/corpus-discrepancy", requireApiToken, async (req, res) => {
       }
     }
 
-    if (!targetDocs.length) {
-      targetDocs = initialSeeds["dataset-bio-1"] || [];
-    }
+    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = await generateMultiCorpusDiscrepancyAnalysis(
       dataset_id || "default",

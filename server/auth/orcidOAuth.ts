@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { getDb, runTransaction } from "../db.js";
+import { loadAllDatasets, loadAllProjects, persistIngestionTransaction } from "../db.js";
 import { fetchOrcidCorpus, mapOrcidWorksToCanonical } from "../orcid_importer.js";
+import { toBibliometricDocument } from "../parsers/canonical.js";
 
 export function isOrcidOAuthConfigured(): boolean {
   return Boolean((process.env.ORCID_CLIENT_ID || "").trim() && (process.env.ORCID_CLIENT_SECRET || "").trim());
@@ -60,19 +61,13 @@ export async function exchangeOrcidCode(code: string): Promise<{ orcid: string; 
   };
 }
 
-/**
- * Automatically fetches the researcher's ORCID works, enriches metadata via OpenAlex/Crossref,
- * and creates a ready-to-analyze Corpus dataset in the active project if one doesn't exist yet.
- */
 export async function autoBuildOrcidCorpus(orcid: string): Promise<{ datasetId: string; count: number } | null> {
   try {
-    const db = getDb();
-    const project = db.prepare("SELECT id FROM projects ORDER BY created_at ASC LIMIT 1").get() as { id: string } | undefined;
+    const projects = loadAllProjects();
+    const project = projects[0];
     if (!project) return null;
 
-    const existing = db
-      .prepare("SELECT id FROM datasets WHERE project_id = ? AND source_file LIKE ? LIMIT 1")
-      .get(project.id, `%orcid:${orcid}%`) as { id: string } | undefined;
+    const existing = loadAllDatasets().find((d) => (d.name || "").includes(orcid));
     if (existing) {
       return { datasetId: existing.id, count: 0 };
     }
@@ -81,47 +76,41 @@ export async function autoBuildOrcidCorpus(orcid: string): Promise<{ datasetId: 
     if (!profile.works || profile.works.length === 0) return null;
 
     const canonicalDocs = mapOrcidWorksToCanonical(profile, profile.works);
-    const datasetId = randomUUID();
+    const bibDocs = canonicalDocs.map(toBibliometricDocument);
+    const datasetId = `dataset-orcid-${orcid}-${randomUUID().slice(0, 8)}`;
+    const versionId = `version-orcid-${randomUUID().slice(0, 8)}`;
     const now = new Date().toISOString();
-    const datasetName = `ORCID Corpus — ${profile.name || orcid}`;
 
-    runTransaction(db, () => {
-      db.prepare(
-        "INSERT INTO datasets (id, project_id, name, source_file, source_format, record_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-      ).run(datasetId, project.id, datasetName, `orcid:${orcid}`, "orcid_openalex", canonicalDocs.length, now);
-
-      const insertDoc = db.prepare(`
-        INSERT INTO documents (
-          id, dataset_id, title, authors, year, source, doi, abstract,
-          author_keywords, index_keywords, references_raw, cited_by,
-          document_type, language, affiliations, country, raw_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-
-      for (const doc of canonicalDocs) {
-        insertDoc.run(
-          randomUUID(),
-          datasetId,
-          doc.title || "Untitled",
-          Array.isArray(doc.authors) ? doc.authors.join("; ") : String(doc.authors || ""),
-          doc.year ?? null,
-          doc.source || "",
-          doc.doi || "",
-          doc.AB || "",
-          Array.isArray(doc.DE) ? doc.DE.join("; ") : "",
-          Array.isArray(doc.ID) ? doc.ID.join("; ") : "",
-          Array.isArray(doc.CR) ? doc.CR.join("\n") : "",
-          Number(doc.TC || 0),
-          doc.document_type || "Article",
-          doc.language || "English",
-          Array.isArray(doc.affiliations) ? doc.affiliations.join("; ") : "",
-          Array.isArray(doc.countries) ? doc.countries.join("; ") : "",
-          JSON.stringify(doc)
-        );
-      }
+    persistIngestionTransaction({
+      items: [
+        {
+          dataset: {
+            id: datasetId,
+            project_id: project.id,
+            name: `ORCID Corpus — ${profile.name || orcid} (${orcid})`,
+            source: "ORCID",
+            database_type: "orcid",
+            record_count: bibDocs.length,
+            status: "available",
+            latest_version_id: versionId,
+            created_at: now,
+          },
+          version: {
+            id: versionId,
+            dataset_id: datasetId,
+            version: 1,
+            version_number: 1,
+            record_count: bibDocs.length,
+            document_count: bibDocs.length,
+            status: "ready",
+            created_at: now,
+          },
+          documents: bibDocs,
+        },
+      ],
     });
 
-    return { datasetId, count: canonicalDocs.length };
+    return { datasetId, count: bibDocs.length };
   } catch (err) {
     console.warn("[ORCID Auto-Corpus] Background sync skipped:", err instanceof Error ? err.message : err);
     return null;

@@ -1,4 +1,4 @@
-﻿import { type FormEvent, useEffect, useState, useMemo, useRef } from "react";
+import { type FormEvent, useEffect, useState, useMemo, useRef } from "react";
 import {
   UserPlus,
   UserX,
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { type AuthUser, useAuth } from "../context/AuthContext.js";
 import { apiJson, apiRequest, getApiErrorMessage } from "../utils/apiClient.js";
+import { createOfficeExport } from "../utils/officeExport.js";
 import {
   AlertBanner,
   Button,
@@ -466,27 +467,27 @@ function AdminUsers({ actorId }: { actorId: string }) {
   };
 
   const downloadExcelTemplate = () => {
-    // Generate Excel-compatible UTF-8 BOM CSV/XLS spreadsheet directly without external library
-    const xlsHtml =
-      `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">` +
-      `<head><meta charset="UTF-8"></head><body><table>` +
-      `<tr><th>email</th><th>password</th><th>role</th></tr>` +
-      `<tr><td>alice.researcher@university.edu</td><td>TempPass#2026_Alice</td><td>user</td></tr>` +
-      `<tr><td>bob.lead@university.edu</td><td>TempPass#2026_Bob99</td><td>admin</td></tr>` +
-      `</table></body></html>`;
-    const blob = new Blob(["\uFEFF" + xlsHtml], {
-      type: "application/vnd.ms-excel;charset=utf-8;",
-    });
+    const artifact = createOfficeExport(
+      {
+        title: "SciAI Bulk Users Template",
+        provenance: { template: "bulk_users" },
+        rows: [
+          { email: "alice.researcher@university.edu", password: "TempPass#2026_Alice", role: "user" },
+          { email: "bob.lead@university.edu", password: "TempPass#2026_Bob99", role: "admin" },
+        ],
+      },
+      "excel"
+    );
+    const blob = new Blob([new Uint8Array(artifact.bytes)], { type: artifact.mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "sciai_bulk_users_template.xls";
+    a.download = "sciai_bulk_users_template.xlsx";
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
   };
-
   const downloadCsvTemplate = () => {
     const csv =
       "email,password,role\n" +
@@ -737,7 +738,7 @@ function AdminUsers({ actorId }: { actorId: string }) {
                 onClick={downloadExcelTemplate}
                 icon={<Download className="h-3.5 w-3.5 text-status-success-text" />}
               >
-                Excel Template (.xls)
+                Excel Template (.xlsx)
               </Button>
               <Button
                 type="button"

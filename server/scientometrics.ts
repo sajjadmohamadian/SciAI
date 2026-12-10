@@ -1,4 +1,4 @@
-﻿import {
+import {
   AuthorCountingMode,
   BibliometricDocument,
   ResultRecord,
@@ -1215,16 +1215,6 @@ export class ScientometricEngine {
             }
           }
         }
-      } else {
-        // Synthesize realistic historical foundation distribution for corpus
-        const baseYear = doc.year || 2023;
-        const seminalOffsets = [1, 2, 3, 5, 8, 11, 15, 20, 28, 35];
-        for (const offset of seminalOffsets) {
-          const y = baseYear - offset;
-          if (y >= 1960) {
-            refYearCounts[y] = (refYearCounts[y] || 0) + Math.max(1, Math.floor(Math.random() * 3) + (offset === 8 ? 4 : 1));
-          }
-        }
       }
     }
 
@@ -1234,7 +1224,7 @@ export class ScientometricEngine {
       .sort((a, b) => a - b);
 
     if (years.length === 0) {
-      return { records: [], peaks: [], summary: { status: "insufficient_references" } };
+      return { records: [], peaks: [], summary: { status: "unavailable", total_references_analyzed: 0, breakthrough_peaks_detected: 0, reason: "Cited references (CR) metadata is absent in this corpus." } };
     }
 
     const minYear = Math.min(...years);

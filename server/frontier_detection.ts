@@ -1,4 +1,4 @@
-﻿import { BibliometricDocument } from "../src/types.js";
+import { BibliometricDocument } from "../src/types.js";
 
 // ================= TYPES =================
 export interface KleinbergBurstItem {
@@ -530,7 +530,7 @@ export function computeSleepingBeauties(
     // If the paper has citations, determine when they were acquired.
     // In scientometrics, when only total citations are stored in flat tables,
     // we inspect cited references timestamps or synthesize a realistic publication aging trajectory.
-    const trajectory = synthesizeOrExtractCitationCurve(doc, pubYear, maxCorpusYear);
+    const trajectory = extractAnnualCitationCurve(doc, pubYear, maxCorpusYear); if (!trajectory) continue;
 
     // Identify Peak Year (t_m) and c_max
     let peakCitations = 0;
@@ -780,5 +780,43 @@ function synthesizeOrExtractCitationCurve(
     }
   }
 
+  return trajectory;
+}
+
+function extractAnnualCitationCurve(
+  doc: BibliometricDocument,
+  pubYear: number,
+  maxYear: number
+): Array<{
+  year: number;
+  age: number;
+  citations: number;
+  referenceLineValue: number;
+  deviation: number;
+  phase: "sleep" | "awakening" | "post-awakening";
+}> | null {
+  const rawSeries = (doc as any).counts_by_year || (doc as any).yearly_citations;
+  if (!Array.isArray(rawSeries) || rawSeries.length === 0) {
+    return null;
+  }
+  const byYear = new Map<number, number>();
+  for (const item of rawSeries) {
+    const y = Number(item?.year);
+    const c = Number(item?.cited_by_count ?? item?.citations ?? 0);
+    if (Number.isInteger(y) && y >= pubYear && y <= maxYear) {
+      byYear.set(y, Math.max(0, c));
+    }
+  }
+  const trajectory = [];
+  for (let y = pubYear; y <= maxYear; y++) {
+    trajectory.push({
+      year: y,
+      age: y - pubYear,
+      citations: byYear.get(y) ?? 0,
+      referenceLineValue: 0,
+      deviation: 0,
+      phase: "sleep" as const,
+    });
+  }
   return trajectory;
 }

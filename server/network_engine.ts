@@ -458,7 +458,7 @@ export class ScientometricNetworkEngine {
             refArray
               .map((r) => {
                 const parts = String(r || "").split(",").map((p) => p.trim());
-                if (parts.length >= 2 && /^(18|19|20)d{2}$/.test(parts[1])) {
+                if (parts.length >= 2 && /^(18|19|20)\d{2}$/.test(parts[1])) {
                   return `${parts[0]} (${parts[1]})`;
                 }
                 return parts[0] || "";

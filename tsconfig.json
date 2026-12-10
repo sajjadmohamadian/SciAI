@@ -23,4 +23,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   }
+,
+  "exclude": ["node_modules", "dist", "dist-server", ".local_backups", "audit_export"]
 }

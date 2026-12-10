@@ -1,7 +1,8 @@
 import React from "react";
 import { BRAND } from "../brand.js";
 import { NavTab } from "./Sidebar.js";
-import { Menu, LogOut, RefreshCw, Plus } from "lucide-react";
+import { Menu, LogOut, RefreshCw, Plus, Database } from "lucide-react";
+import { Dataset } from "../types.js";
 
 interface Props {
   activeTab: NavTab;
@@ -10,6 +11,9 @@ interface Props {
   onLogout?: () => void;
   onOpenUpload?: () => void;
   userRole?: "admin" | "user";
+  datasets?: Dataset[];
+  selectedDatasetId?: string;
+  onSelectDataset?: (id: string) => void;
   userOrcid?: string | null;
   syncingOrcid?: boolean;
   onSyncMyOrcid?: () => void;
@@ -20,6 +24,9 @@ export function Header({
   onToggleMobileNav,
   onLogout,
   onOpenUpload,
+  datasets = [],
+  selectedDatasetId,
+  onSelectDataset,
   userOrcid,
   syncingOrcid,
   onSyncMyOrcid,
@@ -74,6 +81,23 @@ export function Header({
         </div>
 
         <div className="flex shrink-0 items-center gap-2.5">
+          {datasets.length > 0 && onSelectDataset && (
+            <div className="hidden md:flex items-center gap-1.5 rounded-xl border border-border-default bg-surface-subtle px-2.5 py-1.5 text-xs">
+              <Database className="h-3.5 w-3.5 shrink-0 text-brand-500" />
+              <select
+                aria-label="Global Active Dataset"
+                value={selectedDatasetId || datasets[0]?.id || ""}
+                onChange={(e) => onSelectDataset(e.target.value)}
+                className="max-w-56 truncate bg-transparent font-bold text-ink-primary focus:outline-none cursor-pointer"
+              >
+                {datasets.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} ({d.record_count ?? 0})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {userOrcid && onSyncMyOrcid && (
             <button
               type="button"

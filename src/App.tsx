@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, lazy, Suspense } from "react";
 import {
   Project,
   Dataset,
@@ -15,23 +15,22 @@ import { Sidebar, NavTab } from "./components/Sidebar.js";
 import { Header } from "./components/Header.js";
 import { OverviewView } from "./components/OverviewView.js";
 import { UploadDatasetModal } from "./components/Modals.js";
-import { CorpusPipelineStudio } from "./components/CorpusPipelineStudio.js";
-import { DescriptiveAnalyticsStudio } from "./components/DescriptiveAnalyticsStudio.js";
-import { EntityExplorerStudio } from "./components/EntityExplorerStudio.js";
-import { AiIntelligenceView } from "./components/AiIntelligenceView.js";
-import { ThematicEvolutionStudio } from "./components/ThematicEvolutionStudio.js";
-import { FrontierDetectionStudio } from "./components/FrontierDetectionStudio.js";
-import { HistoricalGenealogyStudio } from "./components/HistoricalGenealogyStudio.js";
-import { NetworkStudio } from "./components/NetworkStudio.js";
-import { ExportReportsStudio } from "./components/ExportReportsStudio.js";
-import { MachineLearningStudio } from "./components/MachineLearningStudio.js";
-import { ComparativeBenchmarkingStudio } from "./components/ComparativeBenchmarkingStudio.js";
-import { PowerBIConnectorStudio } from "./components/PowerBIConnectorStudio.js";
 import { apiJson, getApiErrorMessage } from "./utils/apiClient.js";
 import { StudioExportBoundary } from "./components/StudioExportBoundary.js";
 import { useAuth } from "./context/AuthContext.js";
 import { LoginView } from "./components/LoginView.js";
-import { AdminUsersView } from "./components/AdminUsersView.js";
+const CorpusPipelineStudio = lazy(() => import("./components/CorpusPipelineStudio.js").then((m) => ({ default: m.CorpusPipelineStudio })));
+const DescriptiveAnalyticsStudio = lazy(() => import("./components/DescriptiveAnalyticsStudio.js").then((m) => ({ default: m.DescriptiveAnalyticsStudio })));
+const EntityExplorerStudio = lazy(() => import("./components/EntityExplorerStudio.js").then((m) => ({ default: m.EntityExplorerStudio })));
+const ThematicEvolutionStudio = lazy(() => import("./components/ThematicEvolutionStudio.js").then((m) => ({ default: m.ThematicEvolutionStudio })));
+const FrontierDetectionStudio = lazy(() => import("./components/FrontierDetectionStudio.js").then((m) => ({ default: m.FrontierDetectionStudio })));
+const HistoricalGenealogyStudio = lazy(() => import("./components/HistoricalGenealogyStudio.js").then((m) => ({ default: m.HistoricalGenealogyStudio })));
+const NetworkStudio = lazy(() => import("./components/NetworkStudio.js").then((m) => ({ default: m.NetworkStudio })));
+const ExportReportsStudio = lazy(() => import("./components/ExportReportsStudio.js").then((m) => ({ default: m.ExportReportsStudio })));
+const MachineLearningStudio = lazy(() => import("./components/MachineLearningStudio.js").then((m) => ({ default: m.MachineLearningStudio })));
+const ComparativeBenchmarkingStudio = lazy(() => import("./components/ComparativeBenchmarkingStudio.js").then((m) => ({ default: m.ComparativeBenchmarkingStudio })));
+const PowerBIConnectorStudio = lazy(() => import("./components/PowerBIConnectorStudio.js").then((m) => ({ default: m.PowerBIConnectorStudio })));
+const AdminUsersView = lazy(() => import("./components/AdminUsersView.js").then((m) => ({ default: m.AdminUsersView })));
 import { AiProviderProvider } from "./context/AiProviderContext.js";
 import { AlertBanner, Button, Input } from "./components/CommonUI.js";
 import { KeyRound } from "lucide-react";
@@ -441,6 +440,15 @@ function WorkspaceApp() {
           activeTab={activeTab}
           onRefresh={loadDashboard}
           onToggleMobileNav={() => setMobileNavOpen((prev) => !prev)}
+          datasets={datasets}
+          selectedDatasetId={selectedDataset?.id}
+          onSelectDataset={setSelectedDatasetId}
+          onOpenUpload={() => setModal("upload")}
+          onLogout={authEnabled ? () => void logout() : undefined}
+          userRole={user?.role}
+          userOrcid={user?.orcid}
+          syncingOrcid={syncingOrcid}
+          onSyncMyOrcid={handleSyncMyOrcid}
         />
 
         <main className="mx-auto max-w-[1600px] px-5 py-8 sm:px-8">
@@ -458,11 +466,13 @@ function WorkspaceApp() {
             </div>
           )}
 
-          <StudioExportBoundary key={activeTab} studio={activeTab}>
+          <Suspense fallback={<div role="status" className="rounded-2xl border border-border-default bg-surface-canvas p-10 text-center text-xs font-semibold text-ink-muted">Loading research studio...</div>}><StudioExportBoundary key={activeTab} studio={activeTab}>
             {activeTab === "overview" && (
               <div className="space-y-8">
                 <OverviewView
                   datasets={datasets}
+                  selectedDatasetId={selectedDataset?.id}
+                  onSelectDataset={setSelectedDatasetId}
                   analyses={analyses}
                   capabilities={capabilities}
                   loading={loading}
@@ -481,7 +491,7 @@ function WorkspaceApp() {
                       setMessage("");
                     }
                   }}
-                  onOpenUpload={() => setModal("upload")}
+          onOpenUpload={() => setModal("upload")}
                 />
               </div>
             )}
@@ -493,8 +503,9 @@ function WorkspaceApp() {
               activeTab === "merge") && (
               <CorpusPipelineStudio
                 datasets={datasets}
+                selectedDatasetId={selectedDataset?.id}
                 onSelectDataset={setSelectedDatasetId}
-                onOpenUpload={() => setModal("upload")}
+          onOpenUpload={() => setModal("upload")}
                 onOpenDescriptive={(datasetId) => {
                   setSelectedDatasetId(datasetId);
                   setActiveTab("descriptive");
@@ -533,6 +544,7 @@ function WorkspaceApp() {
             {(activeTab === "descriptive" || activeTab === "analyses") && (
               <DescriptiveAnalyticsStudio
                 datasets={datasets}
+                selectedDatasetId={selectedDataset?.id}
                 onSelectDataset={setSelectedDatasetId}
                 onQuickRun={quickRunCapability}
               />
@@ -544,6 +556,7 @@ function WorkspaceApp() {
               activeTab === "keywords") && (
               <EntityExplorerStudio
                 datasets={datasets}
+                selectedDatasetId={selectedDataset?.id}
                 onSelectDataset={setSelectedDatasetId}
                 focusDimension={activeTab === "sources" ? "sources" : "authors"}
                 focusKey={activeTab}
@@ -578,6 +591,7 @@ function WorkspaceApp() {
             {activeTab === "collaboration" && (
               <NetworkStudio
                 datasets={datasets}
+                selectedDatasetId={selectedDataset?.id}
                 onSelectDataset={setSelectedDatasetId}
               />
             )}
@@ -601,6 +615,7 @@ function WorkspaceApp() {
             {activeTab === "powerbi" && (
               <PowerBIConnectorStudio
                 datasets={datasets}
+                selectedDatasetId={selectedDataset?.id}
                 onSelectDataset={setSelectedDatasetId}
                 analyses={analyses}
               />
@@ -618,9 +633,9 @@ function WorkspaceApp() {
                 onNavigateToAI={() => setActiveTab("ai")}
               />
             )}
-          </StudioExportBoundary>
+          </StudioExportBoundary></Suspense>
           {activeTab === "admin" && authEnabled && user?.role === "admin" && (
-            <AdminUsersView />
+            <Suspense fallback={<div role="status" className="p-8 text-center text-xs text-ink-muted">Loading administration...</div>}><AdminUsersView /></Suspense>
           )}
         </main>
       </div>

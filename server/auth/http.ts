@@ -159,19 +159,10 @@ export function createAuthRouter(): express.Router {
     }
   });
 
-  router.post("/auth/orcid", checkOrigin, rateLimit, async (req, res) => {
-    try {
-      const { user } = await authenticateWithOrcid(String(req.body?.orcid || ""));
-      if (user.orcid) void autoBuildOrcidCorpus(user.orcid);
-      const old = cookieToken(req);
-      if (old) revokeSession(old);
-      const created = createSession(user.id, {}, SESSION_MS);
-      const csrf = setCookie(res, created.token);
-      res.json({ user: safeUser(user), csrf_token: csrf });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "ORCID sign-in failed";
-      res.status(400).json({ error: message });
-    }
+  router.post("/auth/orcid", checkOrigin, rateLimit, (_req, res) => {
+    res.status(403).json({
+      error: "Direct ORCID sign-in without OAuth 2.0 verification is disabled. Use /api/auth/orcid/authorize.",
+    });
   });
 
   router.post("/auth/link-orcid", requireSession, csrfGuard, async (req, res) => {

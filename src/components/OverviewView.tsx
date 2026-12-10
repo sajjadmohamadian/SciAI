@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import { BRAND } from "../brand.js";
 import { Dataset, Analysis, Capability, ResultRecord } from "../types.js";
 import { NavTab } from "./Sidebar.js";
@@ -31,6 +31,8 @@ import {
 
 interface Props {
   datasets: Dataset[];
+  selectedDatasetId?: string;
+  onSelectDataset?: (id: string) => void;
   analyses: Analysis[];
   capabilities: Capability[];
   loading: boolean;
@@ -41,13 +43,16 @@ interface Props {
 
 export function OverviewView({
   datasets,
+  selectedDatasetId: externalDatasetId,
+  onSelectDataset,
   analyses,
   loading,
   onNavigateTab,
 }: Props) {
   const { getAiRequestOptions } = useAiProvider();
 
-  const [selectedDatasetId, setSelectedDatasetId] = useState<string>("");
+  const [selectedDatasetId, setSelectedDatasetId] = useState<string>(externalDatasetId || "");
+  useEffect(() => { if (externalDatasetId !== undefined && externalDatasetId !== selectedDatasetId) setSelectedDatasetId(externalDatasetId); }, [externalDatasetId]);
   const [studioCategory, setStudioCategory] = useState<
     | "all"
     | "acquisition"
@@ -212,7 +217,7 @@ export function OverviewView({
         0
       );
     } else {
-      totalCitations = activeDocCount * 14;
+      totalCitations = activeDatasetDocuments.reduce((sum, d) => sum + Number(d.citations ?? d.TC ?? 0), 0);
     }
 
     const avgPerDoc =
@@ -494,7 +499,7 @@ export function OverviewView({
           <Select
             id="active-corpus-select"
             value={selectedDatasetId}
-            onChange={(e) => setSelectedDatasetId(e.target.value)}
+            onChange={(e) => { setSelectedDatasetId(e.target.value); onSelectDataset?.(e.target.value); }}
             className="w-full rounded-xl border-border-default bg-surface-canvas text-xs font-semibold shadow-xs cursor-pointer"
           >
             <option value="">All datasets ({datasets.length})</option>
@@ -550,7 +555,7 @@ export function OverviewView({
             <span className="text-ink-muted">
               CPP: {citationStats.avgPerDoc} citations/publication
             </span>
-            <span className="font-semibold text-emerald-700">Top Velocity: 340+</span>
+            <span className="font-semibold text-emerald-700">Corpus Citation Metrics</span>
           </div>
         </Card>
 
@@ -581,7 +586,7 @@ export function OverviewView({
             </span>
           </div>
           <div className="mt-3 text-3xl font-bold tracking-tight text-ink-primary tabular-metrics">
-            {yearStats.minYear}?{yearStats.maxYear}
+            {yearStats.minYear}–{yearStats.maxYear}
           </div>
           <div className="mt-1 text-xs text-ink-muted">Active Span</div>
           <div className="mt-3 flex items-center justify-between border-t border-border-subtle pt-2.5 text-[11px]">

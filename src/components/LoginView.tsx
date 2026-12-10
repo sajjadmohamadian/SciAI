@@ -1,4 +1,4 @@
-﻿import sciaiLogoDark from "../assets/sciai-logo-dark.png";
+import sciaiLogoDark from "../assets/sciai-logo-dark.png";
 import { type FormEvent, useEffect, useState } from "react";
 import { ArrowLeft, LogIn } from "lucide-react";
 import { useAuth } from "../context/AuthContext.js";
@@ -192,9 +192,9 @@ export function LoginView() {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   required
-                  minLength={10}
+                  minLength={12}
                   autoComplete="new-password"
-                  placeholder="Minimum 10 characters"
+                  placeholder="Minimum 12 characters"
                   className="w-full rounded-xl border border-border-default bg-surface-canvas px-3 py-2 text-sm text-ink-primary outline-none transition-colors focus:border-brand-500"
                 />
               </div>
@@ -227,7 +227,7 @@ export function LoginView() {
           </button>
         </div>
 
-        {mode === "login" && !orcidMode && (
+        {mode === "login" && !orcidMode && oauthEnabled && (
           <div className="mt-4 space-y-3">
             <div className="relative flex items-center justify-center">
               <div className="w-full border-t border-border-subtle" />

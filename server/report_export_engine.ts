@@ -16,7 +16,7 @@ import {
   Footer,
 } from "docx";
 import { AuthorCountingMode, BibliometricDocument, CitationWindowResult } from "../src/types.js";
-import { calculateDocumentAuthorCredits, calculateCitationWindowMetrics } from "./scientometrics.js";
+import { ScientometricEngine, calculateDocumentAuthorCredits, calculateCitationWindowMetrics } from "./scientometrics.js";
 
 export interface ReportExportOptions {
   blueprint?: string;
@@ -382,38 +382,14 @@ export function computeCorpusStatistics(
     return { label: b.label, count: cnt, pct: totalDocs > 0 ? Number(((cnt / totalDocs) * 100).toFixed(1)) : 0 };
   });
 
-  const kwNames = topKeywords.map((k) => k.keyword);
-  const strategicClusters = [
-    {
-      label: `${(kwNames[3] || "Experience").toUpperCase()} / ${(kwNames[7] || "Dominant Logic").toUpperCase()}`,
-      quadrant: "Motor Themes (Q1: Core & Developed)",
-      centrality: 60.44,
-      density: 18.0,
-      keywords: kwNames.slice(0, 4).join(", ") || "service design, experience, dominant logic",
-    },
-    {
-      label: `${(kwNames[1] || "Design").toUpperCase()} / ${(kwNames[6] || "Management").toUpperCase()}`,
-      quadrant: "Motor Themes (Q1: Core & Developed)",
-      centrality: 58.0,
-      density: 10.43,
-      keywords: kwNames.slice(4, 8).join(", ") || "design, service, management, framework",
-    },
-    {
-      label: `${(kwNames[2] || "Innovation").toUpperCase()} / CO-CREATION`,
-      quadrant: "Basic / Transversal Themes (Q4)",
-      centrality: 57.83,
-      density: 6.0,
-      keywords: kwNames.slice(8, 12).join(", ") || "innovation, co-creation, design thinking",
-    },
-    {
-      label: `${(kwNames[5] || "Systems").toUpperCase()} / ARCHITECTURE`,
-      quadrant: "Emerging or Declining Themes (Q3)",
-      centrality: 52.75,
-      density: 2.75,
-      keywords: kwNames.slice(12, 16).join(", ") || "systems, customer experience, architecture",
-    },
-  ];
-
+  const thematicRes = new ScientometricEngine(docs).keywordThematicMap();
+  const strategicClusters = thematicRes.records.map((r) => ({
+    label: String(r.theme_name || "Cluster"),
+    quadrant: `${r.quadrant} (${r.quadrant_code})`,
+    centrality: Number(r.centrality || 0),
+    density: Number(r.density || 0),
+    keywords: String(r.keywords || ""),
+  }));
   const multiAuthoredDocs = Math.max(0, totalDocs - singleAuthoredDocs);
   const citationWindow = calculateCitationWindowMetrics(docs);
 

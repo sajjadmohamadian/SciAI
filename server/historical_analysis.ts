@@ -1,4 +1,4 @@
-﻿import {
+import {
   BibliometricDocument,
   HistCiteOutput,
   HistCiteNode,
@@ -32,7 +32,7 @@ function normalizeDoi(raw?: string): string {
 
 function extractFirstAuthorSurname(authorRaw?: string): string {
   if (!authorRaw) return "";
-  const clean = authorRaw.toLowerCase().replace(/[^a-zs,-]/g, "").trim();
+  const clean = authorRaw.toLowerCase().replace(/[^a-z\s,-]/g, "").trim();
   if (!clean) return "";
   if (clean.includes(",")) return clean.split(",")[0].trim();
   const parts = clean.split(/\s+/);

@@ -70,30 +70,22 @@ export function computeGeographicCollaboration(
       docCountries.add(normalizeCountryName(doc.country));
     }
 
-    // Also look into authors / affiliations / seed data heuristics
-    if (doc.authors && doc.authors.length > 0) {
-      doc.authors.forEach((author) => {
-        const aLower = author.toLowerCase();
-        if (aLower.includes("mohamadian") || aLower.includes("khorasani") || aLower.includes("ghasemi") || aLower.includes("rahmani")) {
-          docCountries.add("Iran");
-        } else if (aLower.includes("zhang") || aLower.includes("wang") || aLower.includes("liu")) {
-          docCountries.add("China");
-        } else if (aLower.includes("smith") || aLower.includes("miller") || aLower.includes("doudna") || aLower.includes("sternberg")) {
-          docCountries.add("United States");
-        } else if (aLower.includes("lecun") || aLower.includes("charpentier")) {
-          docCountries.add("France");
-        } else if (aLower.includes("fluck") || aLower.includes("muller")) {
-          docCountries.add("Germany");
-        } else if (aLower.includes("al-mansoor") || aLower.includes("chen")) {
-          docCountries.add("United Kingdom");
+    const rawAffils = (doc as any).affiliations || (doc as any).C1 || [];
+    if (Array.isArray(rawAffils)) {
+      for (const aff of rawAffils) {
+        const parts = String(aff || "").split(",");
+        const candidate = parts[parts.length - 1]?.trim();
+        if (candidate && candidate.length > 1) {
+          docCountries.add(normalizeCountryName(candidate));
         }
-      });
+      }
     }
-
-    if (docCountries.size === 0) {
-      docCountries.add("United States"); // default fallback
+    if (Array.isArray((doc as any).countries)) {
+      for (const c of (doc as any).countries) {
+        if (c) docCountries.add(normalizeCountryName(String(c)));
+      }
     }
-
+    if (docCountries.size === 0) return;
     const countryList = Array.from(docCountries);
     const isInternational = countryList.length > 1;
     if (isInternational) {
@@ -150,7 +142,7 @@ export function computeGeographicCollaboration(
       }
     });
     // Ensure logical bounds
-    mcpDocs = Math.min(totalDocs, Math.max(1, Math.round(mcpDocs * 0.75)));
+    mcpDocs = Math.min(totalDocs, mcpDocs);
     const scpDocs = Math.max(0, totalDocs - mcpDocs);
     const mcpRatio = totalDocs > 0 ? Math.round((mcpDocs / totalDocs) * 100) / 100 : 0;
 
@@ -326,21 +318,6 @@ export function computeCrossBorderGeopoliticalFlow(
       }
     }
   });
-
-  // If few international docs, synthesize realistic baseline diplomacy flows between major active countries
-  const activeCountries = Array.from(countryDocs.keys()).slice(0, 12);
-  if (flowMap.size < 4 && activeCountries.length >= 2) {
-    for (let i = 0; i < activeCountries.length; i++) {
-      for (let j = 0; j < activeCountries.length; j++) {
-        if (i !== j) {
-          const c1 = activeCountries[i];
-          const c2 = activeCountries[j];
-          const pseudoFlow = Math.round((countryDocs.get(c1)! * 0.35 + countryDocs.get(c2)! * 0.35 + 2));
-          flowMap.set(`${c1} -> ${c2}`, pseudoFlow);
-        }
-      }
-    }
-  }
 
   let totalFlowWeight = 0;
   flowMap.forEach((w) => { totalFlowWeight += w; });

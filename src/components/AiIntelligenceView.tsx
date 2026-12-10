@@ -1,4 +1,4 @@
-﻿import React, { useState } from "react";
+import React, { useState } from "react";
 import {
   Analysis,
   Dataset,
@@ -36,6 +36,8 @@ import { AlertBanner, Button, Card } from "./CommonUI.js";
 
 interface Props {
   datasets: Dataset[];
+  selectedDatasetId?: string;
+  onSelectDataset?: (id: string) => void;
   analyses: Analysis[];
 }
 
@@ -53,15 +55,14 @@ type AiResponseProvenance = {
   attemptedProviders?: Array<{ provider?: string; status?: string }>;
 };
 
-export function AiIntelligenceView({ datasets = [], analyses = [] }: Props) {
+export function AiIntelligenceView({ datasets = [], selectedDatasetId: externalDsId, onSelectDataset, analyses = [] }: Props) {
   const { getAiRequestOptions } = useAiProvider();
   const [lastAiProvenance, setLastAiProvenance] =
     useState<AiResponseProvenance | null>(null);
   const [lastAiWarnings, setLastAiWarnings] = useState<string[]>([]);
   const [activeTool, setActiveTool] = useState<AIToolTab>("rag_chat");
-  const [selectedDatasetId, setSelectedDatasetId] = useState<string>(
-    datasets.length > 0 ? datasets[0].id : ""
-  );
+  const [selectedDatasetId, setSelectedDatasetId] = useState<string>(externalDsId || (datasets.length > 0 ? datasets[0].id : ""));
+  React.useEffect(() => { if (externalDsId && externalDsId !== selectedDatasetId) setSelectedDatasetId(externalDsId); }, [externalDsId]);
 
   // 1. RAG Chat state
   const [prompt, setPrompt] = useState("");
@@ -286,34 +287,10 @@ You can ask me questions such as:
         body: JSON.stringify({
           dataset_id: selectedDatasetId,
           dataset_name: currentDataset?.name || "Active Dataset",
-          clusters: [
-            {
-              name: "Deep Learning & Image Processing",
-              top_members: ["CNN", "ResNet", "Segmentation"],
-              size: 18,
-            },
-            {
-              name: "Clinical Oncology & Biomarkers",
-              top_members: ["Prognosis", "Survival", "Biomarker"],
-              size: 14,
-            },
-            {
-              name: "Data Ethics & Privacy",
-              top_members: ["Governance", "HIPAA", "Anonymity"],
-              size: 6,
-            },
-          ],
-          motor_themes: [
-            "Supervised Deep Learning",
-            "Diagnostic Accuracy",
-            "Pathology AI",
-          ],
-          niche_themes: ["Quantum ML", "Synthetic Biology Biomarkers"],
-          recent_keywords: [
-            "Foundation Models",
-            "Vision Transformers",
-            "Federated Learning",
-          ],
+          clusters: [],
+          motor_themes: [],
+          niche_themes: [],
+          recent_keywords: [],
           ...getAiRequestOptions(),
         }),
       });
@@ -359,11 +336,8 @@ You can ask me questions such as:
           section: sec,
           dataset_name: currentDataset?.name || "Active Dataset",
           metrics: {
-            record_count: currentDataset?.record_count || 120,
-            lotka_beta: 2.14,
-            bradford_core_sources: 3,
-            collaboration_index: 3.42,
-            growth_rate_annual: "18.4%",
+            record_count: currentDataset?.record_count ?? "unavailable",
+            dataset_source: currentDataset?.source ?? "unavailable",
           },
           ...getAiRequestOptions(),
         }),
@@ -518,7 +492,7 @@ You can ask me questions such as:
                 <span className="sciai-kicker shrink-0 text-[10px]!">Active Dataset:</span>
                 <select
                   value={selectedDatasetId}
-                  onChange={(e) => setSelectedDatasetId(e.target.value)}
+                  onChange={(e) => { setSelectedDatasetId(e.target.value); onSelectDataset?.(e.target.value); }}
                   className="min-w-0 max-w-xs cursor-pointer truncate bg-transparent text-xs font-bold text-ink-primary focus:outline-none"
                 >
                   {datasets.map((d) => (

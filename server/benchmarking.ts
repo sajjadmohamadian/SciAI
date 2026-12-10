@@ -1,4 +1,4 @@
-﻿import { BibliometricDocument } from "../src/types.js";
+import { BibliometricDocument } from "../src/types.js";
 import { splitAuthors, splitKeywords, extractCountry } from "./scientometrics.js";
 
 export interface CorpusProfile {
@@ -303,7 +303,7 @@ export class BibliumBenchmarkingEngine {
     const years = docs.map((d) => Number(d.year) || 2020).filter((y) => y > 1900 && y <= 2030);
     const minYear = years.length ? Math.min(...years) : 2020;
     const maxYear = years.length ? Math.max(...years) : 2024;
-    const timespan = `${minYear}â€“${maxYear}`;
+    const timespan = `${minYear}–${maxYear}`;
 
     const startDocs = docs.filter((d) => (d.year || minYear) === minYear).length || 1;
     const endDocs = docs.filter((d) => (d.year || maxYear) === maxYear).length || 1;
@@ -527,7 +527,7 @@ export class BibliumBenchmarkingEngine {
     const seDiff = Math.sqrt(seA + seB) || 0.001;
     const tStat = Number((meanDiff / seDiff).toFixed(3));
 
-    // Welchâ€“Satterthwaite degrees of freedom
+    // Welch–Satterthwaite degrees of freedom
     const numDf = Math.pow(seA + seB, 2);
     const denDf = (nA > 1 ? Math.pow(seA, 2) / (nA - 1) : 0) + (nB > 1 ? Math.pow(seB, 2) / (nB - 1) : 0);
     const dfWelch = Math.max(1, Math.round(denDf > 0 ? numDf / denDf : 1));
@@ -672,8 +672,8 @@ export class BibliumBenchmarkingEngine {
         oddsRatio,
         oddsRatioCi95: [orCiLow, orCiHigh],
         interpretation: significant
-          ? `Statistically significant association detected (Ï‡Â² = ${chi2}, p = ${pVal}, Odds Ratio = ${oddsRatio} [95% CI: ${orCiLow}â€“${orCiHigh}]).`
-          : `No statistically significant association observed (Ï‡Â² = ${chi2}, p = ${pVal}).`,
+          ? `Statistically significant association detected (χ² = ${chi2}, p = ${pVal}, Odds Ratio = ${oddsRatio} [95% CI: ${orCiLow}–${orCiHigh}]).`
+          : `No statistically significant association observed (χ² = ${chi2}, p = ${pVal}).`,
       };
     };
 
@@ -709,7 +709,7 @@ export class BibliumBenchmarkingEngine {
       "Elite Paper Representation (Top 10% Combined Citations)",
       this.nameA,
       this.nameB,
-      `Top 10% (â‰¥${eliteCutoff} cites)`,
+      `Top 10% (≥${eliteCutoff} cites)`,
       `Standard (<${eliteCutoff} cites)`,
       eliteA,
       standardA,
@@ -729,10 +729,10 @@ export class BibliumBenchmarkingEngine {
         rankBiserial,
         effectSize,
         interpretation: pValU < 0.05
-          ? `Statistically significant difference in citation distributions (p = ${pValU}, Cliff's Î´ = ${cliffsDelta} [${effectSize} effect size]).`
-          : `No statistically significant difference in citation distributions (p = ${pValU}, Cliff's Î´ = ${cliffsDelta}).`,
+          ? `Statistically significant difference in citation distributions (p = ${pValU}, Cliff's δ = ${cliffsDelta} [${effectSize} effect size]).`
+          : `No statistically significant difference in citation distributions (p = ${pValU}, Cliff's δ = ${cliffsDelta}).`,
         interpretationFa: pValU < 0.05
-          ? `Statistically significant difference in citation distributions confirmed (p = ${pValU}, Cliff's Î´ = ${cliffsDelta}, ${effectSize} effect).`
+          ? `Statistically significant difference in citation distributions confirmed (p = ${pValU}, Cliff's δ = ${cliffsDelta}, ${effectSize} effect).`
           : `No statistically significant difference in citation distributions observed (p = ${pValU}). Null hypothesis not rejected.`,
       },
       kolmogorovSmirnov: {
@@ -743,7 +743,7 @@ export class BibliumBenchmarkingEngine {
         maxDLocation: maxDVal,
         interpretation: ksSignificant
           ? `K-S test indicates distinct cumulative citation distributions (D = ${dStat} > D_crit ${ksCrit}, p = ${ksPVal}), maximal divergence occurs at ${maxDVal} citations.`
-          : `K-S test shows cumulative citation curves follow statistically equivalent shapes (D = ${dStat} â‰¤ D_crit ${ksCrit}, p = ${ksPVal}).`,
+          : `K-S test shows cumulative citation curves follow statistically equivalent shapes (D = ${dStat} ≤ D_crit ${ksCrit}, p = ${ksPVal}).`,
         interpretationFa: ksSignificant
           ? `Kolmogorov-Smirnov test indicates empirical cumulative distribution functions (ECDF) diverge significantly (D = ${dStat}, max divergence at ${maxDVal} citations).`
           : `Empirical cumulative distribution functions of citations are statistically equivalent (D = ${dStat}).`,

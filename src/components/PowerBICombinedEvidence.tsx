@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { GitMerge, RefreshCw, ShieldCheck } from "lucide-react";
 import { ContextualExportToolbar } from "./ContextualExportToolbar.js";
 
@@ -94,17 +94,17 @@ export function PowerBICombinedEvidence({ datasetId, datasetVersionId }: Props) 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
         <h3 className="font-bold text-slate-900">1. Select aggregate snapshot</h3>
         <select aria-label="Combined source" value={sourceId} onChange={(event) => setSourceId(event.target.value)} className="w-full rounded-lg border border-slate-300 p-2 text-xs"><option value="">Select source</option>{sources.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-        <select aria-label="Combined snapshot" value={snapshotId} onChange={(event) => setSnapshotId(event.target.value)} className="w-full rounded-lg border border-slate-300 p-2 text-xs"><option value="">Select immutable version</option>{snapshots.map((item) => <option key={item.id} value={item.id}>v{item.version} Â· {item.row_count} rows Â· {item.as_of}</option>)}</select>
-        {source && <p className="text-[11px] text-slate-500">{source.classification} Â· {source.provenance.publisher} Â· {source.provenance.reference}</p>}
+        <select aria-label="Combined snapshot" value={snapshotId} onChange={(event) => setSnapshotId(event.target.value)} className="w-full rounded-lg border border-slate-300 p-2 text-xs"><option value="">Select immutable version</option>{snapshots.map((item) => <option key={item.id} value={item.id}>v{item.version} · {item.row_count} rows · {item.as_of}</option>)}</select>
+        {source && <p className="text-[11px] text-slate-500">{source.classification} · {source.provenance.publisher} · {source.provenance.reference}</p>}
       </section>
       <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
         <h3 className="font-bold text-slate-900">2. Declare contract</h3>
         <select aria-label="Source dimension" value={sourceColumn} onChange={(event) => setSourceColumn(event.target.value)} className="w-full rounded-lg border border-slate-300 p-2 text-xs"><option value="">Select source dimension</option>{dimensions.map((item) => <option key={item.name} value={item.name}>{item.name} ({item.type})</option>)}</select>
         <select aria-label="Target group" value={targetField} onChange={(event) => setTargetField(event.target.value)} className="w-full rounded-lg border border-slate-300 p-2 text-xs"><option value="publication_year">Publication year</option><option value="country">Country</option><option value="journal_source">Journal source</option><option value="keyword">Primary keyword</option></select>
         <button type="button" disabled={busy || !source || !dimensions.length || !metrics.length} onClick={createProfile} className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Create versioned profile</button>
-        {profiles.length > 0 && <select aria-label="Profile version" value={profile?.id || ""} onChange={(event) => setProfile(profiles.find((item) => item.id === event.target.value) || null)} className="w-full rounded-lg border border-slate-300 p-2 text-xs">{profiles.map((item) => <option key={item.id} value={item.id}>Profile v{item.version} Â· {item.kind}</option>)}</select>}
+        {profiles.length > 0 && <select aria-label="Profile version" value={profile?.id || ""} onChange={(event) => setProfile(profiles.find((item) => item.id === event.target.value) || null)} className="w-full rounded-lg border border-slate-300 p-2 text-xs">{profiles.map((item) => <option key={item.id} value={item.id}>Profile v{item.version} · {item.kind}</option>)}</select>}
         <button type="button" disabled={busy || !profile || !datasetVersionId} onClick={createMapping} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-800 disabled:opacity-50">Validate and pin mapping</button>
-        {mapping && <p className="text-[11px] text-emerald-700">Mapping {mapping.id.slice(0, 8)}â€¦ pinned to dataset version {mapping.target_dataset_version_id}.</p>}
+        {mapping && <p className="text-[11px] text-emerald-700">Mapping {mapping.id.slice(0, 8)}… pinned to dataset version {mapping.target_dataset_version_id}.</p>}
       </section>
       <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
         <h3 className="font-bold text-slate-900">3. Build evidence package</h3>

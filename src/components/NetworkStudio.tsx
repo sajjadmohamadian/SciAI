@@ -2445,7 +2445,6 @@ export function NetworkStudio({
         </Card>
       )}
 
-undefined
             {/* Tab 4: Side-by-Side Comparative Temporal View */}
       {activeStudioTab === "comparative" && (() => {
         const years = networkReport.nodes.map((n) => Number(n.avg_pub_year)).filter((y) => y > 1900);
@@ -2909,7 +2908,7 @@ undefined
                           type="button"
                           onClick={() => {
                             const rep = computeNetworkData(
-                              (currentDataset as any)?.raw_records || [],
+                              currentRecords,
                               net.id,
                               maxNodes,
                               minWeight,
@@ -2927,7 +2926,7 @@ undefined
                           type="button"
                           onClick={() => {
                             const rep = computeNetworkData(
-                              (currentDataset as any)?.raw_records || [],
+                              currentRecords,
                               net.id,
                               maxNodes,
                               minWeight,
@@ -2953,7 +2952,7 @@ undefined
                           type="button"
                           onClick={() => {
                             const rep = computeNetworkData(
-                              (currentDataset as any)?.raw_records || [],
+                              currentRecords,
                               net.id,
                               maxNodes,
                               minWeight,

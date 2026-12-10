@@ -300,7 +300,7 @@ export function Sidebar({
             </button>
           ) : (
             <kbd className="pointer-events-none absolute right-2 rounded border border-border-default bg-surface-canvas px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
-              ?K
+              ⌘K
             </kbd>
           )}
         </div>

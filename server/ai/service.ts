@@ -1,4 +1,4 @@
-﻿import {
+import {
   BibliometricDocument,
   ResearchGapMatrixOutput,
   MultiCorpusDiscrepancyOutput,
@@ -272,21 +272,35 @@ export async function executeScientometricRAG(
   analysesSummary: Array<Record<string, unknown>>,
   options?: AiRequestOptions
 ): Promise<AiServiceResult<string>> {
-  const queryTokens = query.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
-  const scoredDocs = corpusDocuments.map((doc) => {
-    let score = 0;
-    const title = (doc.title || "").toLowerCase();
-    const abstract = (doc.abstract || "").toLowerCase();
-    const keywords = (doc.keywords || []).map((k) => k.toLowerCase()).join(" ");
-    for (const t of queryTokens) {
-      if (title.includes(t)) score += 5;
-      if (keywords.includes(t)) score += 4;
-      if (abstract.includes(t)) score += 2;
+  const queryTerms = query.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+  const docTermLists = corpusDocuments.map((doc) => {
+    const raw = `${doc.title || ""} ${(doc.keywords || []).join(" ")} ${doc.abstract || ""}`;
+    return raw.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+  });
+  const docCount = Math.max(1, docTermLists.length);
+  const dfMap = new Map<string, number>();
+  for (const terms of docTermLists) {
+    for (const term of new Set(terms)) {
+      dfMap.set(term, (dfMap.get(term) || 0) + 1);
     }
-    score += Math.min(doc.citations || 0, 10);
-    return { doc, score };
+  }
+  const scoredDocs = corpusDocuments.map((doc, idx) => {
+    const terms = docTermLists[idx] || [];
+    const len = Math.max(1, terms.length);
+    const tfMap = new Map<string, number>();
+    for (const t of terms) {
+      tfMap.set(t, (tfMap.get(t) || 0) + 1);
+    }
+    let tfidfScore = 0;
+    for (const qt of queryTerms) {
+      const tf = (tfMap.get(qt) || 0) / len;
+      const df = dfMap.get(qt) || 0;
+      const idf = df > 0 ? Math.log((1 + docCount) / (1 + df)) + 1 : 0;
+      tfidfScore += tf * idf * 100;
+    }
+    const citationBoost = Math.log1p(Math.max(0, doc.citations || 0)) * 0.25;
+    return { doc, score: tfidfScore + citationBoost };
   }).sort((a, b) => b.score - a.score);
-
   const topContextDocs = scoredDocs.slice(0, 15).map((s) => ({
     title: s.doc.title,
     authors: (s.doc.authors || []).slice(0, 4).join(", "),

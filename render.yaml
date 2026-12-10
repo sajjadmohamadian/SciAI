@@ -2,10 +2,14 @@ services:
   - type: web
     name: sciai
     runtime: node
-    plan: free
+    plan: starter
     branch: main
     buildCommand: npm install && npm run build
     startCommand: npm start
+    disk:
+      name: sciai-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
       - key: NODE_VERSION
         value: 22
@@ -13,8 +17,20 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
-      - key: SCIAI_PUBLIC_UPLOADS
+      - key: SCIAI_DB_PATH
+        value: /var/data/sciai.db
+      - key: SCIAI_USER_AUTH_ENABLED
         value: "true"
+      - key: SCIAI_PUBLIC_UPLOADS
+        value: "false"
+      - key: APP_URL
+        sync: false
+      - key: SCIAI_BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: SCIAI_BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
       - key: SCIAI_API_TOKEN
         generateValue: true
       - key: SCIAI_AI_DEFAULT_PROVIDER
@@ -26,6 +42,6 @@ services:
       - key: SCIAI_GEMINI_MODEL
         value: gemini-flash-latest
       - key: SCIAI_CLAUDE_MODEL
-        value: claude-opus-5
+        value: claude-sonnet-4-5
       - key: SCIAI_OPENAI_MODEL
         value: gpt-4.1-mini

@@ -1,4 +1,4 @@
-﻿import React, { useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { Analysis, ResultRecord } from "../types.js";
 import { AlertBanner, Button, Card, EmptyState, StatusBadge } from "./CommonUI.js";
 import { VisualizerChart } from "./VisualizerChart.js";
@@ -350,7 +350,7 @@ export function AnalysisResultPanel({ analysis }: Props) {
     <div className="inline-flex items-center gap-1">
       <span>{col.replace(/_/g, " ")}</span>
       <span className="text-[9px] opacity-70">
-        {sortConfig?.key === col ? (sortConfig.direction === "asc" ? "?" : "?") : "?"}
+        {sortConfig?.key === col ? (sortConfig.direction === "asc" ? "ASC" : "DESC") : "SORT"}
       </span>
     </div>
   </th>

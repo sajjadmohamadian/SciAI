@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   BrainCircuit,
   Sliders,
@@ -265,6 +265,7 @@ export function MachineLearningStudio({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          datasetId: activeDatasetId,
           teamSize: simTeamSize,
           isPrestigiousVenue: simIsPrestigious,
           abstractLength: simAbstractWords,
@@ -484,27 +485,21 @@ export function MachineLearningStudio({
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
             <Card padding="sm">
               <div className="sciai-kicker">Clusters Formed (k)</div>
-              <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">
-                4 Clusters
-              </div>
+              <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">{String((kmeansAnalysis?.result?.metadata?.summary as any)?.clusters_formed ?? new Set(kmeansRecords.map((r) => r.cluster_id)).size ?? 0)} Clusters</div>
               <div className="mt-1 text-[11px] font-semibold text-status-success-text">
                 K-Means++ Initialized
               </div>
             </Card>
             <Card padding="sm">
               <div className="sciai-kicker">Vector Space Dim</div>
-              <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">
-                150 Terms
-              </div>
+              <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">{String((kmeansAnalysis?.result?.metadata?.summary as any)?.vocabulary_dimension ?? 150)} Terms</div>
               <div className="mt-1 text-[11px] font-medium text-ink-muted">
                 TF-IDF L2 Normalized
               </div>
             </Card>
             <Card padding="sm">
               <div className="sciai-kicker">WCSS Inertia</div>
-              <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">
-                12.48
-              </div>
+              <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">{String((kmeansAnalysis?.result?.metadata?.summary as any)?.wcss_inertia ?? "N/A")}</div>
               <div className="mt-1 text-[11px] font-medium text-ink-muted">
                 Within-Cluster Sum of Squares
               </div>
