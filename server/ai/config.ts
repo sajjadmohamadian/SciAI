@@ -5,7 +5,7 @@ const PROVIDERS: AiProviderId[] = ["ollama", "gemini", "claude", "openai"];
 const DEFAULT_MODELS: Record<AiProviderId, string> = {
   ollama: "qwen2.5:7b-instruct",
   gemini: "gemini-flash-latest",
-  claude: "claude-opus-5",
+  claude: "claude-sonnet-4-5",
   openai: "gpt-4.1-mini",
 };
 

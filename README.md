@@ -16,7 +16,7 @@ The development server serves both the React app and Express API from the same o
 
 ## Authentication and deployment
 
-SciAI includes two browser account roles: **administrator** and **user**. Both use an HttpOnly session cookie, not a server API token. Administrators can create accounts, change roles, disable/restore access, remove access (soft deletion), and issue expiring password-reset tokens. Ordinary users cannot call administration endpoints. All authenticated users currently work in **one shared research workspace**: this is role-based account management, not private per-user datasets, source ACLs, or tenant isolation.
+SciAI includes two browser account roles: **administrator** and **user**. Both use an HttpOnly session cookie, not a server API token. Administrators can create accounts, change roles, disable/restore access, remove access (soft deletion), and issue expiring password-reset tokens. Ordinary users cannot call administration endpoints. Authenticated users are scoped to their assigned **Organization Workspace** (`organization_id`) with hard tenant isolation and per-dataset visibility controls (`organization` shared vs. `private` owner/admin-only).
 
 ### First administrator and login
 
@@ -77,7 +77,7 @@ SCIAI_AI_DEFAULT_PROVIDER="ollama"
 SCIAI_AI_PROVIDER_ORDER="ollama,gemini,claude,openai"
 SCIAI_AI_ALLOW_FALLBACK="true"
 SCIAI_GEMINI_MODEL="gemini-flash-latest"
-SCIAI_CLAUDE_MODEL="claude-opus-5"
+SCIAI_CLAUDE_MODEL="claude-sonnet-4-5"
 SCIAI_OPENAI_MODEL="gpt-4.1-mini"
 ```
 
@@ -129,7 +129,7 @@ With default user authentication, uploads require a logged-in session or validat
 
 ## Render deployment
 
-This repository includes `render.yaml` for Render Blueprint deployment. It builds with `npm install && npm run build` and starts with `npm start`. Render should provide `PORT`; the blueprint sets `HOST=0.0.0.0`, `NODE_ENV=production`, `SCIAI_PUBLIC_UPLOADS=true`, and generates a private `SCIAI_API_TOKEN`.
+This repository includes `render.yaml` for Render Blueprint deployment. It builds with `npm install && npm run build` (compiling the server separately to `dist-server/server.cjs`) and starts with `npm start`. The blueprint provisions a persistent disk at `/var/data/sciai.db`, enforces `SCIAI_USER_AUTH_ENABLED=true` and `SCIAI_PUBLIC_UPLOADS=false`, and generates a private `SCIAI_API_TOKEN`.
 
 After Render creates the service URL, set `SCIAI_PUBLIC_ORIGIN` to that exact origin, for example `https://your-service.onrender.com`, then redeploy. If Render provides `RENDER_EXTERNAL_URL`, SciAI can use it as a fallback public-upload origin.
 

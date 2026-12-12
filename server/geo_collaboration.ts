@@ -285,7 +285,7 @@ export function computeCrossBorderGeopoliticalFlow(
       const c = normalizeCountryName(d.country);
       if (c !== "Unknown") countries.add(c);
     }
-    if (countries.size === 0) countries.add("United States"); // fallback default
+    if (countries.size === 0) return;
     docCountries.push({
       id: d.id,
       countries: Array.from(countries),

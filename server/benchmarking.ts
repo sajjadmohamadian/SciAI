@@ -814,7 +814,7 @@ export class BibliumBenchmarkingEngine {
     const setB = new Set(Object.keys(kwFreqB));
     const allKeywords = new Set([...setA, ...setB]);
 
-    // Jaccard similarity: |A âˆ© B| / |A âˆª B|
+    // Jaccard similarity: |A ∩ B| / |A ∪ B|
     let intersectionCount = 0;
     for (const k of setA) {
       if (setB.has(k)) intersectionCount++;
