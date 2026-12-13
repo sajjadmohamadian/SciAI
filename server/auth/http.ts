@@ -210,6 +210,6 @@ export function createAuthRouter(): express.Router {
     } catch (error) { errorResponse(res, error); }
   });
   router.delete("/admin/users/:id", (req, res) => { try { const actor = requestSession(req)!.user; const target = getUser(req.params.id); if (!target || target.organizationId !== actor.organizationId) return res.status(404).json({ error: "Account not found" }); if (actor.id === req.params.id) return res.status(400).json({ error: "You cannot remove your own account" }); if (!deleteUser(req.params.id, actor.id)) return res.status(404).json({ error: "Account not found" }); res.json({ success: true }); } catch (error) { errorResponse(res, error); } });
-  router.post("/admin/users/:id/password-reset", (req, res) => { try { const result = resetPassword(req.params.id, requestSession(req)!.user.id); res.json({ reset_token: result.token, expires_at: result.expiresAt }); } catch (error) { errorResponse(res, error); } });
+  router.post("/admin/users/:id/password-reset", (req, res) => { try { const actor = requestSession(req)!.user; const target = getUser(req.params.id); if (!target || target.organizationId !== actor.organizationId) return res.status(404).json({ error: "Account not found" }); const result = resetPassword(req.params.id, actor.id); res.json({ reset_token: result.token, expires_at: result.expiresAt }); } catch (error) { errorResponse(res, error); } });
   return router;
 }

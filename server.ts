@@ -206,6 +206,25 @@ const canAccessDataset = (req: express.Request, ds: Dataset | null | undefined):
 const listAccessibleDatasets = (req: express.Request): Dataset[] => {
   return Array.from(datasets.values()).filter((d) => canAccessDataset(req, d));
 };
+
+const canAccessAnalysis = (req: express.Request, a: Analysis | null | undefined): boolean => {
+  if (!a) return false;
+  if (!userAuthEnabled()) return true;
+  const session = requestSession(req);
+  if (!session) return true; // Integration token path
+  const ver = a.dataset_version_id ? datasetVersions.get(a.dataset_version_id) : undefined;
+  const dsId = ver?.dataset_id || (a as { dataset_id?: string }).dataset_id;
+  if (dsId) {
+    const ds = datasets.get(dsId);
+    if (ds) return canAccessDataset(req, ds);
+  }
+  const aOrg = (a as { organization_id?: string }).organization_id || "org-default";
+  return aOrg === session.user.organizationId;
+};
+
+const listAccessibleAnalyses = (req: express.Request): Analysis[] => {
+  return Array.from(analyses.values()).filter((a) => canAccessAnalysis(req, a));
+};
 const requireAdminIfUserAuth: express.RequestHandler = (req, res, next) => {
   if (userAuthEnabled()) return requireAdmin(req, res, next);
   return next();
@@ -4551,7 +4570,7 @@ app.post("/api/ai/citation-context", requireApiToken, async (req, res) => {
       }
     }
 
-    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
     if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const samplePapers = targetDocs.slice(0, 15).map((d) => ({
@@ -4583,10 +4602,10 @@ app.post("/api/ai/rag-chat", requireApiToken, async (req, res) => {
       }
     }
 
-    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
     if (!dataset_id && !corpusDocs.length) { corpusDocs = initialSeeds["dataset-bio-1"] || []; }
 
-    const analysesSummary = Array.from(analyses.values()).map((a) => ({
+    const analysesSummary = listAccessibleAnalyses(req).map((a) => ({
       name: a.name,
       capability_id: a.capability_id,
       records_count: a.result?.records?.length || 0,
@@ -4668,7 +4687,7 @@ app.post(["/api/historical/histcite", "/historical/histcite"], requireApiToken, 
       }
     }
 
-    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
     if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = computeHistCiteGenealogy(
@@ -4701,7 +4720,7 @@ app.post(["/api/historical/rpys", "/historical/rpys"], requireApiToken, (req, re
       }
     }
 
-    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
     if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = computeRPYSSpectroscopy(
@@ -4733,7 +4752,7 @@ app.post(["/api/collaboration/geo", "/collaboration/geo"], requireApiToken, (req
       }
     }
 
-    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
     if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = computeGeographicCollaboration(
@@ -4765,7 +4784,7 @@ app.post(["/api/collaboration/geopolitical-flow", "/collaboration/geopolitical-f
       }
     }
 
-    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
     if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = computeCrossBorderGeopoliticalFlow(
@@ -4797,7 +4816,7 @@ app.post("/api/ai/research-gap-matrix", requireApiToken, async (req, res) => {
       }
     }
 
-    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
     if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = await generateResearchGapMatrix(
@@ -4830,7 +4849,7 @@ app.post("/api/ai/corpus-discrepancy", requireApiToken, async (req, res) => {
       }
     }
 
-    if (dataset_id && !datasets.has(dataset_id)) { return res.status(404).json({ error: "Dataset not found" }); }
+    if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
     if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
 
     const result = await generateMultiCorpusDiscrepancyAnalysis(
