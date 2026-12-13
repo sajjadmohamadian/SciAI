@@ -1,7 +1,7 @@
 import express from "express";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { autoBuildOrcidCorpus, buildOrcidAuthorizeUrl, exchangeOrcidCode, isOrcidOAuthConfigured } from "./orcidOAuth.js";
-import { getOrganization,
+import { getOrganization, listOrganizations, createOrganization, updateOrganization,
   authenticateUser, authenticateWithOrcid, linkOrcidToUser, changePassword, createSession, createUser, csrfForToken, deleteUser,
   getSession, getUser, listUsers, resetPassword, redeemResetToken, revokeSession, updateUser,
   type AuthSession, type AuthUser,
@@ -152,7 +152,7 @@ export function createAuthRouter(): express.Router {
       setCookie(res, created.token);
 
       // Automatically fetch works, enrich metadata via OpenAlex/Crossref, and create corpus
-      await autoBuildOrcidCorpus(orcid);
+      await autoBuildOrcidCorpus(orcid, { userId: user.id, organizationId: user.organizationId });
       res.redirect("/");
     } catch (err) {
       const msg = encodeURIComponent(err instanceof Error ? err.message : "ORCID OAuth sign-in failed");
@@ -192,24 +192,55 @@ export function createAuthRouter(): express.Router {
     catch (error) { errorResponse(res, error); }
   });
   router.use("/admin", requireSession, csrfGuard, requireAdmin);
-  router.get("/admin/users", (req, res) => { const actor = requestSession(req)!.user; res.json({ users: listUsers(actor.organizationId).map(safeUser) }); });
+  router.get("/admin/organizations", (req, res) => {
+    const actor = requestSession(req)!.user;
+    if (actor.organizationId === "org-default") {
+      return res.json({ organizations: listOrganizations() });
+    }
+    const own = getOrganization(actor.organizationId);
+    return res.json({ organizations: own ? [{ ...own, createdAt: "" }] : [] });
+  });
+  router.post("/admin/organizations", (req, res) => {
+    try {
+      const actor = requestSession(req)!.user;
+      if (actor.organizationId !== "org-default") {
+        return res.status(403).json({ error: "Only platform administrators can create organizations" });
+      }
+      const name = String(req.body?.name || "").trim();
+      const rawSlug = String(req.body?.slug || name).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+      const plan = String(req.body?.plan || "enterprise").trim() || "enterprise";
+      if (!name || !rawSlug) return res.status(400).json({ error: "Organization name and slug are required" });
+      const org = createOrganization({ name, slug: rawSlug, plan, contact_email: req.body?.contact_email, domain: req.body?.domain, country: req.body?.country, description: req.body?.description });
+      res.status(201).json({ organization: org });
+    } catch (error) { errorResponse(res, error); }
+  });
+  router.patch("/admin/organizations/:id", (req, res) => {
+    try {
+      const actor = requestSession(req)!.user;
+      if (actor.organizationId !== "org-default") return res.status(403).json({ error: "Only platform administrators can edit organizations" });
+      const org = updateOrganization(req.params.id, req.body || {});
+      res.json({ organization: org });
+    } catch (error) { errorResponse(res, error); }
+  });
+  router.get("/admin/users", (req, res) => { const actor = requestSession(req)!.user; res.json({ users: (actor.organizationId === "org-default" ? listUsers() : listUsers(actor.organizationId)).map(safeUser) }); });
   router.post("/admin/users", async (req, res) => {
-    try { const actor = requestSession(req)!.user; const user = await createUser({ email: req.body?.email, password: req.body?.password, role: req.body?.role || "user", mustChangePassword: true, organizationId: actor.organizationId }, actor.id); res.status(201).json({ user: safeUser(user) }); }
+    try { const actor = requestSession(req)!.user; if (actor.organizationId !== "org-default" && req.body?.role === "admin") return res.status(403).json({ error: "Only Admin Workspace administrators can create administrator accounts" }); const targetOrgId = actor.organizationId === "org-default" && typeof req.body?.organization_id === "string" && req.body.organization_id.trim() ? req.body.organization_id.trim() : actor.organizationId; if (targetOrgId === "org-individual" && req.body?.role === "admin") return res.status(400).json({ error: "Independent Researcher accounts cannot have administrator role" }); const user = await createUser({ email: req.body?.email, password: req.body?.password, role: req.body?.role || "user", mustChangePassword: true, organizationId: actor.organizationId === "org-default" && typeof req.body?.organization_id === "string" && req.body.organization_id.trim() ? req.body.organization_id.trim() : actor.organizationId }, actor.id); res.status(201).json({ user: safeUser(user) }); }
     catch (error) { errorResponse(res, error); }
   });
   router.patch("/admin/users/:id", (req, res) => {
     try {
       const actor = requestSession(req)!.user;
-      const targetUser = getUser(req.params.id); if (!targetUser || targetUser.organizationId !== actor.organizationId) return res.status(404).json({ error: "Account not found" });
-      const { active, role } = req.body || {};
+      const targetUser = getUser(req.params.id); if (!targetUser || (actor.organizationId !== "org-default" && targetUser.organizationId !== actor.organizationId)) return res.status(404).json({ error: "Account not found" });
+      const { active, role, email, organization_id } = req.body || {};
       if (active !== undefined && typeof active !== "boolean") return res.status(400).json({ error: "active must be a boolean" });
       if (role !== undefined && role !== "admin" && role !== "user") return res.status(400).json({ error: "Invalid role" });
+      if (actor.organizationId !== "org-default" && (targetUser.role === "admin" || role === "admin")) return res.status(403).json({ error: "Only Admin Workspace administrators can manage administrator roles" });
       if (actor.id === req.params.id && (active === false || role === "user")) return res.status(400).json({ error: "You cannot remove your own administrator access" });
-      const user = updateUser(req.params.id, { ...(active === undefined ? {} : { status: active ? "active" : "disabled" }), ...(role ? { role } : {}) }, actor.id);
+      const nextOrgId = actor.organizationId === "org-default" && typeof organization_id === "string" && organization_id.trim() ? organization_id.trim() : targetUser.organizationId; const nextRole = role || targetUser.role; if (nextOrgId === "org-individual" && nextRole === "admin") return res.status(400).json({ error: "Independent Researcher cannot be assigned administrator role" }); const user = updateUser(req.params.id, { ...(active === undefined ? {} : { status: active ? "active" : "disabled" }), ...(role ? { role } : {}), ...(typeof email === "string" && email.trim() ? { email: email.trim() } : {}), ...(actor.organizationId === "org-default" && typeof organization_id === "string" && organization_id.trim() ? { organizationId: organization_id.trim() } : {}) }, actor.id);
       res.json({ user: safeUser(user) });
     } catch (error) { errorResponse(res, error); }
   });
-  router.delete("/admin/users/:id", (req, res) => { try { const actor = requestSession(req)!.user; const target = getUser(req.params.id); if (!target || target.organizationId !== actor.organizationId) return res.status(404).json({ error: "Account not found" }); if (actor.id === req.params.id) return res.status(400).json({ error: "You cannot remove your own account" }); if (!deleteUser(req.params.id, actor.id)) return res.status(404).json({ error: "Account not found" }); res.json({ success: true }); } catch (error) { errorResponse(res, error); } });
-  router.post("/admin/users/:id/password-reset", (req, res) => { try { const actor = requestSession(req)!.user; const target = getUser(req.params.id); if (!target || target.organizationId !== actor.organizationId) return res.status(404).json({ error: "Account not found" }); const result = resetPassword(req.params.id, actor.id); res.json({ reset_token: result.token, expires_at: result.expiresAt }); } catch (error) { errorResponse(res, error); } });
+  router.delete("/admin/users/:id", (req, res) => { try { const actor = requestSession(req)!.user; const target = getUser(req.params.id); if (!target || (actor.organizationId !== "org-default" && target.organizationId !== actor.organizationId)) return res.status(404).json({ error: "Account not found" }); if (actor.id === req.params.id) return res.status(400).json({ error: "You cannot remove your own account" }); if (actor.organizationId !== "org-default" && target.role === "admin") return res.status(403).json({ error: "Only Admin Workspace administrators can delete administrator accounts" }); if (!deleteUser(req.params.id, actor.id)) return res.status(404).json({ error: "Account not found" }); res.json({ success: true }); } catch (error) { errorResponse(res, error); } });
+  router.post("/admin/users/:id/password-reset", (req, res) => { try { const actor = requestSession(req)!.user; const target = getUser(req.params.id); if (!target || (actor.organizationId !== "org-default" && target.organizationId !== actor.organizationId)) return res.status(404).json({ error: "Account not found" }); if (actor.organizationId !== "org-default" && target.role === "admin") return res.status(403).json({ error: "Only Admin Workspace administrators can reset administrator passwords" }); const result = resetPassword(req.params.id, actor.id); res.json({ reset_token: result.token, expires_at: result.expiresAt }); } catch (error) { errorResponse(res, error); } });
   return router;
 }

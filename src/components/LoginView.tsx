@@ -192,9 +192,9 @@ export function LoginView() {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   required
-                  minLength={12}
+                  minLength={8}
                   autoComplete="new-password"
-                  placeholder="Minimum 12 characters"
+                  placeholder="Minimum 8 characters"
                   className="w-full rounded-xl border border-border-default bg-surface-canvas px-3 py-2 text-sm text-ink-primary outline-none transition-colors focus:border-brand-500"
                 />
               </div>

@@ -30,7 +30,7 @@ import {
 } from "./CommonUI.js";
 
 type ResetSecret = { email: string; reset_token: string; expires_at: string };
-type ProvisionTab = "single" | "bulk";
+type ProvisionTab = "single" | "bulk" | "organizations";
 
 interface BulkCandidateRow {
   rowNumber: number;
@@ -46,7 +46,7 @@ interface BulkCandidateRow {
 // Zero-dependency browser reader for .xlsx (OpenXML ZIP) and .csv/.tsv files
 async function parseSpreadsheetFile(
   file: File
-): Promise<Array<{ email: string; password: string; role: string }>> {
+): Promise<Array<{ email: string; password: string; role: string; organization?: string }>> {
   const lowerName = file.name.toLowerCase();
   if (!lowerName.endsWith(".xlsx")) {
     const text = await file.text();
@@ -123,11 +123,15 @@ async function parseSpreadsheetFile(
   const roleIdx = hasHeader
     ? headers.findIndex((h) => ["role", "user_role", "access_role"].includes(h))
     : 2;
+  const orgIdx = hasHeader
+    ? headers.findIndex((h) => ["organization", "org", "organization_name", "organization_id", "org_id"].includes(h))
+    : 3;
 
   return matrix.slice(startRow).map((r) => ({
     email: emailIdx >= 0 ? r[emailIdx] || "" : r[0] || "",
     password: passIdx >= 0 ? r[passIdx] || "" : r[1] || "",
     role: roleIdx >= 0 ? r[roleIdx] || "user" : r[2] || "user",
+    organization: orgIdx >= 0 ? r[orgIdx] || "" : r[3] || "",
   }));
 }
 
@@ -141,7 +145,7 @@ function columnLettersToIndex(letters: string): number {
 
 function parseDelimitedText(
   text: string
-): Array<{ email: string; password: string; role: string }> {
+): Array<{ email: string; password: string; role: string; organization?: string }> {
   const lines = text
     .replace(/^\uFEFF/, "")
     .split(/\r?\n/)
@@ -193,6 +197,9 @@ function parseDelimitedText(
   const roleIdx = hasHeader
     ? firstCells.findIndex((h) => ["role", "user_role"].includes(h))
     : 2;
+  const orgIdx = hasHeader
+    ? firstCells.findIndex((h) => ["organization", "org", "organization_name", "organization_id", "org_id"].includes(h))
+    : 3;
 
   return lines.slice(start).map((line) => {
     const cells = splitLine(line);
@@ -200,6 +207,7 @@ function parseDelimitedText(
       email: emailIdx >= 0 ? cells[emailIdx] || "" : cells[0] || "",
       password: passIdx >= 0 ? cells[passIdx] || "" : cells[1] || "",
       role: roleIdx >= 0 ? cells[roleIdx] || "user" : cells[2] || "user",
+      organization: orgIdx >= 0 ? cells[orgIdx] || "" : cells[3] || "",
     };
   });
 }
@@ -246,10 +254,25 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function AdminUsersView() {
   const { user, authEnabled } = useAuth();
   if (!authEnabled || user?.role !== "admin") return null;
-  return <AdminUsers actorId={user.id} />;
+  return <AdminUsers actorId={user.id} actorOrgId={(user as { organization_id?: string }).organization_id || "org-default"} />;
 }
 
-function AdminUsers({ actorId }: { actorId: string }) {
+interface OrgRecord { id: string; name: string; slug: string; plan: string; contact_email?: string; domain?: string; country?: string; description?: string; createdAt?: string; }
+
+function AdminUsers({ actorId, actorOrgId }: { actorId: string; actorOrgId: string }) {
+  const isPlatformAdmin = actorOrgId === "org-default";
+  const [organizations, setOrganizations] = useState<OrgRecord[]>([]);
+  const [selectedOrgId, setSelectedOrgId] = useState<string>(actorOrgId);
+  const [newOrgName, setNewOrgName] = useState("");
+  const [newOrgPlan, setNewOrgPlan] = useState("enterprise");
+  const [newOrgEmail, setNewOrgEmail] = useState("");
+  const [newOrgDomain, setNewOrgDomain] = useState("");
+  const [newOrgCountry, setNewOrgCountry] = useState("");
+  const [newOrgDesc, setNewOrgDesc] = useState("");
+  const [editingOrgId, setEditingOrgId] = useState<string | null>(null);
+  const [editOrgForm, setEditOrgForm] = useState<{ name: string; plan: string; contact_email: string; domain: string; country: string; description: string }>({ name: "", plan: "enterprise", contact_email: "", domain: "", country: "", description: "" });
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editUserEmail, setEditUserEmail] = useState("");
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [provisionTab, setProvisionTab] = useState<ProvisionTab>("single");
 
@@ -279,6 +302,9 @@ function AdminUsers({ actorId }: { actorId: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    void apiRequest<{ organizations: OrgRecord[] }>("/api/admin/organizations", { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted && Array.isArray(data.organizations)) setOrganizations(data.organizations); })
+      .catch(() => {});
     void apiRequest<{ users: AuthUser[] }>("/api/admin/users", { signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted) setUsers(data.users);
@@ -338,7 +364,88 @@ function AdminUsers({ actorId }: { actorId: string }) {
     });
   };
 
-  const update = (user: AuthUser, patch: { active?: boolean; role?: AuthUser["role"] }) =>
+  const createOrg = (event: FormEvent) => {
+    event.preventDefault();
+    if (!newOrgName.trim()) return;
+    void run(async () => {
+      const data = await apiJson<{ organization: OrgRecord }>("/api/admin/organizations", {
+        name: newOrgName.trim(),
+        plan: newOrgPlan,
+        contact_email: newOrgEmail.trim(),
+        domain: newOrgDomain.trim(),
+        country: newOrgCountry.trim(),
+        description: newOrgDesc.trim(),
+      });
+      setOrganizations((current) => [...current, data.organization]);
+      setSelectedOrgId(data.organization.id);
+      setNewOrgName(""); setNewOrgEmail(""); setNewOrgDomain(""); setNewOrgCountry(""); setNewOrgDesc("");
+      setNotice(`Organization "${data.organization.name}" created.`);
+    });
+  };
+
+  const saveOrgEdit = (orgId: string) => {
+    void run(async () => {
+      const data = await apiJson<{ organization: OrgRecord }>(`/api/admin/organizations/${encodeURIComponent(orgId)}`, editOrgForm, { method: "PATCH" });
+      setOrganizations((current) => current.map((o) => (o.id === orgId ? data.organization : o)));
+      setEditingOrgId(null);
+      setNotice(`Organization "${data.organization.name}" updated.`);
+    });
+  };
+
+  const exportOrgsExcel = () => {
+    const artifact = createOfficeExport({
+      title: "SciAI Organizations Directory",
+      provenance: { export: "organizations" },
+      rows: organizations.map((o) => ({
+        id: o.id,
+        name: o.name,
+        slug: o.slug,
+        plan: o.plan,
+        contact_email: o.contact_email || "",
+        domain: o.domain || "",
+        country: o.country || "",
+        description: o.description || "",
+      })),
+    }, "excel");
+    const blob = new Blob([new Uint8Array(artifact.bytes)], { type: artifact.mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "sciai_organizations.xlsx";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportUsersExcel = () => {
+    const artifact = createOfficeExport({
+      title: "SciAI Researcher Accounts",
+      provenance: { export: "accounts" },
+      rows: filteredUsers.map((u) => {
+        const uOrgId = (u as any).organization_id || (u as any).organizationId || "org-individual";
+        const orgName = organizations.find((o) => o.id === uOrgId)?.name || (uOrgId === "org-individual" ? "Independent Researcher" : uOrgId);
+        return {
+          email: u.email,
+          organization: orgName,
+          role: u.role,
+          status: u.active ? "Active" : "Disabled",
+          must_change_password: u.must_change_password ? "Yes" : "No",
+        };
+      }),
+    }, "excel");
+    const blob = new Blob([new Uint8Array(artifact.bytes)], { type: artifact.mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "sciai_accounts.xlsx";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const update = (user: AuthUser, patch: { active?: boolean; role?: AuthUser["role"]; email?: string; organization_id?: string }) =>
     void run(async () => {
       const data = await apiJson<{ user: AuthUser }>(urlFor(user), patch, { method: "PATCH" });
       replaceUser(data.user);
@@ -348,7 +455,7 @@ function AdminUsers({ actorId }: { actorId: string }) {
   const remove = (user: AuthUser) => {
     if (
       !window.confirm(
-        `Remove access for ${user.email}? The account will be disabled, not permanently deleted.`
+        `Permanently delete ${user.email}? This action cannot be undone.`
       )
     )
       return;
@@ -403,8 +510,8 @@ function AdminUsers({ actorId }: { actorId: string }) {
           validationError = "Email already exists in system";
         } else if (seenInBatch.has(lowerEmail)) {
           validationError = "Duplicate email within uploaded batch";
-        } else if (rawPass.length < 12) {
-          validationError = "Password must be at least 12 characters";
+        } else if (rawPass.length < 8) {
+          validationError = "Password must be at least 8 characters";
         }
 
         if (cleanEmail) seenInBatch.add(lowerEmail);
@@ -472,8 +579,8 @@ function AdminUsers({ actorId }: { actorId: string }) {
         title: "SciAI Bulk Users Template",
         provenance: { template: "bulk_users" },
         rows: [
-          { email: "alice.researcher@university.edu", password: "TempPass#2026_Alice", role: "user" },
-          { email: "bob.lead@university.edu", password: "TempPass#2026_Bob99", role: "admin" },
+          { email: "alice.researcher@university.edu", password: "TempPass#2026_Alice", role: "user", organization: organizations[0]?.slug || "default" },
+          { email: "bob.lead@university.edu", password: "TempPass#2026_Bob99", role: "admin", organization: organizations[1]?.slug || organizations[0]?.slug || "default" },
         ],
       },
       "excel"
@@ -592,19 +699,6 @@ function AdminUsers({ actorId }: { actorId: string }) {
             institutional roles, and issue single-use password resets.
           </p>
         </div>
-
-        <Tabs<ProvisionTab>
-          value={provisionTab}
-          onChange={(tab) => setProvisionTab(tab)}
-          items={[
-            { id: "single", label: "Single Account" },
-            {
-              id: "bulk",
-              label: "Bulk Import (Excel / CSV)",
-              count: bulkRows.length > 0 ? bulkRows.length : undefined,
-            },
-          ]}
-        />
       </div>
 
       {/* Feedback Alerts */}
@@ -659,18 +753,125 @@ function AdminUsers({ actorId }: { actorId: string }) {
         </div>
       )}
 
-      {/* TAB 1: SINGLE ACCOUNT PROVISIONING */}
-      {provisionTab === "single" && (
-        <Card padding="md">
+      {/* TAB 3: ORGANIZATIONS MANAGEMENT (PLATFORM ADMIN ONLY) */}
+      {isPlatformAdmin && (
+        <div className="space-y-5">
+          <Card padding="md">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <SectionHeader
+                kicker="Multi-Tenancy"
+                title="Create Organization"
+                description="Register institutional workspaces with metadata. Individual researchers are automatically mapped to Independent Researcher."
+              />
+            </div>
+            <form onSubmit={createOrg} className="mt-4">
+              <fieldset disabled={disabled} className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                <Input label="Organization name" required placeholder="e.g., Tehran Medical Research Institute" value={newOrgName} onChange={(e) => setNewOrgName(e.target.value)} />
+                <Select label="Plan" value={newOrgPlan} onChange={(e) => setNewOrgPlan(e.target.value)}>
+                  <option value="enterprise">Enterprise</option>
+                  <option value="academic">Academic</option>
+                  <option value="policy">Policy / Gov</option>
+                  <option value="individual">Individual</option>
+                </Select>
+                <Input label="Contact email" type="email" placeholder="admin@university.edu" value={newOrgEmail} onChange={(e) => setNewOrgEmail(e.target.value)} />
+                <Input label="Domain" placeholder="university.edu" value={newOrgDomain} onChange={(e) => setNewOrgDomain(e.target.value)} />
+                <Input label="Country / Location" placeholder="Iran" value={newOrgCountry} onChange={(e) => setNewOrgCountry(e.target.value)} />
+                <Input label="Description / Notes" placeholder="Research institute details..." value={newOrgDesc} onChange={(e) => setNewOrgDesc(e.target.value)} />
+                <div className="sm:col-span-2 lg:col-span-3 flex justify-end">
+                  <Button type="submit" variant="primary" size="md">Create organization</Button>
+                </div>
+              </fieldset>
+            </form>
+          </Card>
+
+          <Card padding="none" className="overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-xs">
+                <thead className="border-b border-border-default bg-surface-subtle">
+                  <tr>
+                    <th className="px-4 py-3 text-left font-bold text-ink-secondary">Name &amp; Slug</th>
+                    <th className="px-4 py-3 text-left font-bold text-ink-secondary">Plan</th>
+                    <th className="px-4 py-3 text-left font-bold text-ink-secondary">Contact / Domain</th>
+                    <th className="px-4 py-3 text-left font-bold text-ink-secondary">Country &amp; Notes</th>
+                    <th className="px-4 py-3 text-left font-bold text-ink-secondary">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-default">
+                  {organizations.map((org) => {
+                    const isEditing = editingOrgId === org.id;
+                    return (
+                      <tr key={org.id} className="hover:bg-surface-subtle/60">
+                        <td className="px-4 py-3">
+                          {isEditing ? (
+                            <input className="w-full rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-xs" value={editOrgForm.name} onChange={(e) => setEditOrgForm((f) => ({ ...f, name: e.target.value }))} />
+                          ) : (
+                            <div><div className="font-semibold text-ink-primary">{org.name}</div><div className="font-mono text-[10px] text-ink-muted">{org.slug}</div></div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {isEditing ? (
+                            <select className="rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-xs" value={editOrgForm.plan} onChange={(e) => setEditOrgForm((f) => ({ ...f, plan: e.target.value }))}>
+                              <option value="enterprise">Enterprise</option><option value="academic">Academic</option><option value="policy">Policy / Gov</option><option value="individual">Individual</option>
+                            </select>
+                          ) : (<span className="capitalize">{org.plan}</span>)}
+                        </td>
+                        <td className="px-4 py-3">
+                          {isEditing ? (
+                            <div className="space-y-1">
+                              <input placeholder="Email" className="w-full rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-xs" value={editOrgForm.contact_email} onChange={(e) => setEditOrgForm((f) => ({ ...f, contact_email: e.target.value }))} />
+                              <input placeholder="Domain" className="w-full rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-xs" value={editOrgForm.domain} onChange={(e) => setEditOrgForm((f) => ({ ...f, domain: e.target.value }))} />
+                            </div>
+                          ) : (
+                            <div><div>{org.contact_email || "—"}</div><div className="text-[11px] text-ink-muted">{org.domain || ""}</div></div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {isEditing ? (
+                            <div className="space-y-1">
+                              <input placeholder="Country" className="w-full rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-xs" value={editOrgForm.country} onChange={(e) => setEditOrgForm((f) => ({ ...f, country: e.target.value }))} />
+                              <input placeholder="Notes" className="w-full rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-xs" value={editOrgForm.description} onChange={(e) => setEditOrgForm((f) => ({ ...f, description: e.target.value }))} />
+                            </div>
+                          ) : (
+                            <div><div>{org.country || "—"}</div><div className="text-[11px] text-ink-muted">{org.description || ""}</div></div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          {isEditing ? (
+                            <div className="flex gap-1.5">
+                              <Button type="button" variant="primary" size="sm" onClick={() => saveOrgEdit(org.id)}>Save</Button>
+                              <Button type="button" variant="secondary" size="sm" onClick={() => setEditingOrgId(null)}>Cancel</Button>
+                            </div>
+                          ) : (
+                            <Button type="button" variant="secondary" size="sm" onClick={() => { setEditingOrgId(org.id); setEditOrgForm({ name: org.name, plan: org.plan, contact_email: org.contact_email || "", domain: org.domain || "", country: org.country || "", description: org.description || "" }); }}>Edit</Button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex justify-end border-t border-border-default bg-surface-subtle/50 px-4 py-2.5">
+              <Button type="button" variant="secondary" size="sm" onClick={exportOrgsExcel} icon={<Download className="h-3.5 w-3.5 text-status-success-text" />}>
+                Export Excel (.xlsx)
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* UNIFIED PROVISIONING CARD (SINGLE + BULK IMPORT) */}
+      <Card padding="md" className="space-y-6">
+        <div>
           <SectionHeader
             kicker="Provisioning"
             title="Provision Researcher Account"
-            description="Assign an institutional email and a temporary password (minimum 12 characters)."
+            description="Assign an institutional email and a temporary password (minimum 8 characters)."
           />
           <form onSubmit={create} className="mt-4">
             <fieldset
               disabled={disabled}
-              className="grid items-end gap-3.5 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_170px_auto]"
+              className="grid items-end gap-3.5 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_210px_150px_auto]"
             >
               <Input
                 label="Email"
@@ -682,22 +883,33 @@ function AdminUsers({ actorId }: { actorId: string }) {
                 onChange={(e) => setEmail(e.target.value)}
               />
               <Input
-                label="Temporary password (12+ characters)"
+                label="Temporary password (8+ characters)"
                 required
-                minLength={12}
+                minLength={8}
                 type="password"
                 autoComplete="new-password"
-                placeholder="Minimum 12 characters"
+                placeholder="Minimum 8 characters"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
+              {isPlatformAdmin && organizations.length > 0 && (
+                <Select
+                  label="Organization"
+                  value={selectedOrgId}
+                  onChange={(e) => { const v = e.target.value; setSelectedOrgId(v); if (v === "org-individual") setRole("user"); }}
+                >
+                  {organizations.map((org) => (
+                    <option key={org.id} value={org.id}>{org.name}</option>
+                  ))}
+                </Select>
+              )}
               <Select
                 label="Role"
                 value={role}
                 onChange={(e) => setRole(e.target.value as AuthUser["role"])}
               >
                 <option value="user">User</option>
-                <option value="admin">Administrator</option>
+                {isPlatformAdmin && selectedOrgId !== "org-individual" && <option value="admin">Administrator</option>}
               </Select>
               <Button
                 type="submit"
@@ -710,12 +922,9 @@ function AdminUsers({ actorId }: { actorId: string }) {
               </Button>
             </fieldset>
           </form>
-        </Card>
-      )}
+        </div>
 
-      {/* TAB 2: BULK USER PROVISIONING (EXCEL / CSV / PASTE) */}
-      {provisionTab === "bulk" && (
-        <Card padding="md" className="space-y-4">
+        <div className="border-t border-border-default pt-6">
           <div className="flex flex-col justify-between gap-3 border-b border-border-default pb-4 lg:flex-row lg:items-center">
             <div>
               <p className="sciai-kicker">Batch Onboarding</p>
@@ -725,7 +934,7 @@ function AdminUsers({ actorId }: { actorId: string }) {
               <p className="mt-1 text-xs text-ink-muted">
                 Upload an <code>.xlsx</code>, <code>.xls</code>, or <code>.csv</code> file with columns{" "}
                 <code className="font-mono text-ink-primary">email</code>,{" "}
-                <code className="font-mono text-ink-primary">password</code> (12+ chars), and{" "}
+                <code className="font-mono text-ink-primary">password</code> (8+ chars), and{" "}
                 <code className="font-mono text-ink-primary">role</code> (user/admin).
               </p>
             </div>
@@ -936,10 +1145,11 @@ function AdminUsers({ actorId }: { actorId: string }) {
                 </table>
               </div>
             </div>
-          )}
-        </Card>
-      )}
+                            )}
+        </div>
+      </Card>
 
+      
       {/* Accounts Table Filter Toolbar */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div className="relative w-full sm:w-72">
@@ -953,7 +1163,8 @@ function AdminUsers({ actorId }: { actorId: string }) {
           />
         </div>
 
-        <Tabs<"all" | "active" | "disabled">
+        <div className="flex flex-wrap items-center gap-2">
+          <Tabs<"all" | "active" | "disabled">
           value={statusFilter}
           onChange={(val) => setStatusFilter(val)}
           items={[
@@ -970,6 +1181,8 @@ function AdminUsers({ actorId }: { actorId: string }) {
             },
           ]}
         />
+          <Button type="button" variant="secondary" size="sm" onClick={exportUsersExcel} icon={<Download className="h-3.5 w-3.5 text-status-success-text" />}>Export Excel (.xlsx)</Button>
+        </div>
       </div>
 
       {/* Accounts Table */}
@@ -985,6 +1198,7 @@ function AdminUsers({ actorId }: { actorId: string }) {
             <thead className="border-b border-border-default bg-surface-subtle">
               <tr>
                 <th className="px-4 py-3 text-left font-bold text-ink-secondary">Email</th>
+                <th className="px-4 py-3 text-left font-bold text-ink-secondary">Organization</th>
                 <th className="px-4 py-3 text-left font-bold text-ink-secondary">Role</th>
                 <th className="px-4 py-3 text-left font-bold text-ink-secondary">Status</th>
                 <th className="px-4 py-3 text-left font-bold text-ink-secondary">Actions</th>
@@ -992,33 +1206,61 @@ function AdminUsers({ actorId }: { actorId: string }) {
             </thead>
             <tbody className="divide-y divide-border-default">
               {filteredUsers.map((user) => {
-                const isSelf = user.id === actorId;
+                const isSelf = user.id === actorId; const canManageRow = isPlatformAdmin || user.role !== "admin";
                 return (
                   <tr
                     key={user.id}
                     className="transition-colors hover:bg-surface-subtle/60"
                   >
                     <td className="px-4 py-3.5 font-semibold text-ink-primary">
-                      <span>{user.email}</span>
-                      {isSelf && (
-                        <span className="ml-2 rounded-md border border-status-info-border bg-status-info-bg px-1.5 py-0.5 text-[10px] font-bold text-status-info-text">
-                          (you)
-                        </span>
-                      )}
-                    </td>
+  {editingUserId === user.id ? (
+    <div className="flex items-center gap-1.5">
+      <input type="email" value={editUserEmail} onChange={(e) => setEditUserEmail(e.target.value)} className="rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-xs font-normal" />
+      <Button type="button" variant="primary" size="sm" onClick={() => { if (editUserEmail.trim()) { update(user, { email: editUserEmail.trim() }); setEditingUserId(null); } }}>Save</Button>
+      <Button type="button" variant="secondary" size="sm" onClick={() => setEditingUserId(null)}>Cancel</Button>
+    </div>
+  ) : (
+    <div className="flex items-center gap-2">
+      <span>{user.email}</span>
+      {isSelf && (
+        <span className="rounded-md border border-status-info-border bg-status-info-bg px-1.5 py-0.5 text-[10px] font-bold text-status-info-text">
+          (you)
+        </span>
+      )}
+      {!isSelf && canManageRow && (
+        <button type="button" disabled={disabled} onClick={() => { setEditingUserId(user.id); setEditUserEmail(user.email); }} className="text-[11px] font-medium text-brand-600 hover:underline disabled:opacity-40">Edit</button>
+      )}
+    </div>
+  )}
+</td>
+
+<td className="px-4 py-3.5">
+  {(() => {
+    const uOrgId = (user as any).organization_id || (user as any).organizationId || "org-individual";
+    const orgObj = organizations.find((o) => o.id === uOrgId);
+    if (isPlatformAdmin && !isSelf && organizations.length > 0) {
+      return (
+        <select aria-label={`Organization for ${user.email}`} value={uOrgId} disabled={disabled} onChange={(e) => update(user, { organization_id: e.target.value })} className="rounded-lg border border-border-default bg-surface-canvas px-2 py-1.5 text-xs font-medium text-ink-primary">
+          {organizations.map((o) => (<option key={o.id} value={o.id}>{o.name}</option>))}
+        </select>
+      );
+    }
+    return <span className="rounded-full border border-border-subtle bg-surface-muted px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary">{orgObj?.name || (uOrgId === "org-individual" ? "Independent Researcher" : uOrgId)}</span>;
+  })()}
+</td>
 
                     <td className="px-4 py-3.5">
                       <select
                         aria-label={`Role for ${user.email}`}
                         value={user.role}
-                        disabled={disabled || isSelf}
+                        disabled={disabled || isSelf || !canManageRow}
                         onChange={(e) =>
                           update(user, { role: e.target.value as AuthUser["role"] })
                         }
                         className="rounded-lg border border-border-default bg-surface-canvas px-2.5 py-1.5 text-xs font-medium text-ink-primary transition-colors hover:border-border-strong focus:border-brand-500 focus:outline-none disabled:opacity-50"
                       >
                         <option value="user">User</option>
-                        <option value="admin">Administrator</option>
+                        {isPlatformAdmin && selectedOrgId !== "org-individual" && <option value="admin">Administrator</option>}
                       </select>
                     </td>
 
@@ -1040,7 +1282,7 @@ function AdminUsers({ actorId }: { actorId: string }) {
                           type="button"
                           variant="secondary"
                           size="sm"
-                          disabled={disabled || isSelf}
+                          disabled={disabled || isSelf || !canManageRow}
                           onClick={() => update(user, { active: !user.active })}
                           icon={
                             user.active ? (
@@ -1069,9 +1311,7 @@ function AdminUsers({ actorId }: { actorId: string }) {
                           disabled={disabled || !user.active || isSelf}
                           onClick={() => remove(user)}
                           className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-status-danger-border bg-status-danger-bg/60 px-3 text-xs font-semibold text-status-danger-text transition-colors hover:bg-status-danger-bg disabled:pointer-events-none disabled:opacity-50"
-                        >
-                          Remove access
-                        </button>
+                        >Delete</button>
                       </div>
                     </td>
                   </tr>

@@ -43,9 +43,9 @@ function normalizeEmail(email: string): string {
   if (!EMAIL_RE.test(normalized) || normalized.length > 320) throw new Error("A valid email address is required");
   return normalized;
 }
-function boundedPassword(password: unknown): password is string { return typeof password === "string" && password.length >= 12 && password.length <= 256; }
+function boundedPassword(password: unknown): password is string { return typeof password === "string" && password.length >= 8 && password.length <= 256; }
 function requirePassword(password: string): void {
-  if (!boundedPassword(password)) throw new Error("Password must be between 12 and 256 characters");
+  if (!boundedPassword(password)) throw new Error("Password must be between 8 and 256 characters");
 }
 function derive(password: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (error, key) => error ? reject(error) : resolve(key)));
@@ -192,7 +192,7 @@ export async function createUser(options: CreateUserOptions, actorId?: string): 
   return runTransaction(db, () => {
     const timestamp = now(); const id = randomUUID();
     const orgId = (options.organizationId || "org-default").trim() || "org-default";
-    db.prepare("INSERT OR IGNORE INTO organizations (id, name, slug, plan, created_at) VALUES (?, ?, ?, 'enterprise', ?)").run(orgId, orgId === "org-default" ? "Default Research Workspace" : orgId, orgId, timestamp);
+    db.prepare("INSERT OR IGNORE INTO organizations (id, name, slug, plan, created_at) VALUES (?, ?, ?, 'enterprise', ?)").run(orgId, orgId === "org-default" ? "Admin Workspace" : orgId, orgId, timestamp);
     db.prepare("INSERT INTO auth_users (id,email,password_hash,role,status,created_at,updated_at,must_change_password,organization_id) VALUES (?,?,?,?,?,?,?,?,?)").run(id, email, passwordHash, role, status, timestamp, timestamp, options.mustChangePassword ? 1 : 0, orgId);
     audit(db, "user_created", id, true, { role, status }, actorId);
     return userFromRow(getUserRow(db, id)!);
@@ -205,18 +205,59 @@ export function listUsers(organizationId?: string): AuthUser[] {
     : (getDb().prepare("SELECT * FROM auth_users ORDER BY created_at ASC").all() as UserRow[]);
   return rows.map(userFromRow);
 }
-export function getOrganization(id: string): { id: string; name: string; slug: string; plan: string } | null {
-  const row = getDb().prepare("SELECT id, name, slug, plan FROM organizations WHERE id = ?").get(id) as { id: string; name: string; slug: string; plan: string } | undefined;
+let orgMetaMigrated = false;
+function ensureOrgMetadataColumns() {
+  if (orgMetaMigrated) return;
+  const db = getDb();
+  for (const col of ["contact_email", "domain", "country", "description"]) {
+    try { db.exec(`ALTER TABLE organizations ADD COLUMN ${col} TEXT DEFAULT ''`); } catch {}
+  }
+  try {
+    db.prepare("INSERT OR IGNORE INTO organizations (id, name, slug, plan, contact_email, domain, country, description, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+      "org-individual", "Independent Researcher", "individual", "individual", "", "", "", "Default workspace for individual / unaffiliated researchers", now()
+    );
+  } catch {}
+  orgMetaMigrated = true;
+}
+export function listOrganizations(): Array<{ id: string; name: string; slug: string; plan: string; contact_email: string; domain: string; country: string; description: string; createdAt: string }> {
+  ensureOrgMetadataColumns();
+  const rows = getDb().prepare("SELECT id, name, slug, plan, COALESCE(contact_email, '') AS contact_email, COALESCE(domain, '') AS domain, COALESCE(country, '') AS country, COALESCE(description, '') AS description, created_at FROM organizations ORDER BY created_at ASC").all() as Array<any>;
+  return rows.map((r) => ({ id: r.id, name: r.name, slug: r.slug, plan: r.plan, contact_email: r.contact_email || "", domain: r.domain || "", country: r.country || "", description: r.description || "", createdAt: r.created_at }));
+}
+export function getOrganization(id: string): { id: string; name: string; slug: string; plan: string; contact_email?: string; domain?: string; country?: string; description?: string } | null {
+  ensureOrgMetadataColumns();
+  const row = getDb().prepare("SELECT id, name, slug, plan, COALESCE(contact_email, '') AS contact_email, COALESCE(domain, '') AS domain, COALESCE(country, '') AS country, COALESCE(description, '') AS description FROM organizations WHERE id = ?").get(id) as any;
   return row ?? null;
 }
-export function createOrganization(params: { id?: string; name: string; slug: string; plan?: string }) {
+export function createOrganization(params: { id?: string; name: string; slug: string; plan?: string; contact_email?: string; domain?: string; country?: string; description?: string }) {
+  ensureOrgMetadataColumns();
   const db = getDb();
   const id = params.id || `org-${randomUUID().slice(0, 8)}`;
   const timestamp = now();
-  db.prepare("INSERT INTO organizations (id, name, slug, plan, created_at) VALUES (?, ?, ?, ?, ?)").run(
-    id, params.name.trim(), params.slug.trim().toLowerCase(), params.plan || "enterprise", timestamp
-  );
-  return { id, name: params.name.trim(), slug: params.slug.trim().toLowerCase(), plan: params.plan || "enterprise", createdAt: timestamp };
+  const name = params.name.trim();
+  const slug = params.slug.trim().toLowerCase();
+  const plan = params.plan || "enterprise";
+  const contact_email = String(params.contact_email || "").trim();
+  const domain = String(params.domain || "").trim();
+  const country = String(params.country || "").trim();
+  const description = String(params.description || "").trim();
+  db.prepare("INSERT INTO organizations (id, name, slug, plan, contact_email, domain, country, description, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, name, slug, plan, contact_email, domain, country, description, timestamp);
+  return { id, name, slug, plan, contact_email, domain, country, description, createdAt: timestamp };
+}
+export function updateOrganization(id: string, params: { name?: string; slug?: string; plan?: string; contact_email?: string; domain?: string; country?: string; description?: string }) {
+  ensureOrgMetadataColumns();
+  const db = getDb();
+  const existing = db.prepare("SELECT * FROM organizations WHERE id = ?").get(id) as any;
+  if (!existing) throw new Error("Organization not found");
+  const nextName = params.name !== undefined ? String(params.name).trim() || existing.name : existing.name;
+  const nextSlug = params.slug !== undefined ? String(params.slug).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || existing.slug : existing.slug;
+  const nextPlan = params.plan !== undefined ? String(params.plan).trim() || existing.plan : existing.plan;
+  const nextEmail = params.contact_email !== undefined ? String(params.contact_email).trim() : (existing.contact_email || "");
+  const nextDomain = params.domain !== undefined ? String(params.domain).trim() : (existing.domain || "");
+  const nextCountry = params.country !== undefined ? String(params.country).trim() : (existing.country || "");
+  const nextDesc = params.description !== undefined ? String(params.description).trim() : (existing.description || "");
+  db.prepare("UPDATE organizations SET name = ?, slug = ?, plan = ?, contact_email = ?, domain = ?, country = ?, description = ? WHERE id = ?").run(nextName, nextSlug, nextPlan, nextEmail, nextDomain, nextCountry, nextDesc, id);
+  return { id, name: nextName, slug: nextSlug, plan: nextPlan, contact_email: nextEmail, domain: nextDomain, country: nextCountry, description: nextDesc, createdAt: existing.created_at || "" };
 }
 function protectLastAdmin(db: DatabaseSync, row: UserRow, role: AuthRole, status: AuthStatus): void {
   if (row.role === "admin" && row.status === "active" && (role !== "admin" || status !== "active")) {
@@ -224,31 +265,34 @@ function protectLastAdmin(db: DatabaseSync, row: UserRow, role: AuthRole, status
     if (Number(count) <= 1) throw new Error("Cannot disable or demote the last active administrator");
   }
 }
-export function updateUser(userId: string, changes: Partial<Pick<AuthUser, "email" | "role" | "status">>, actorId?: string): AuthUser {
+export function updateUser(userId: string, changes: Partial<Pick<AuthUser, "email" | "role" | "status" | "organizationId">>, actorId?: string): AuthUser {
   const db = getDb();
   return runTransaction(db, () => {
     const row = getUserRow(db, userId); if (!row) throw new Error("User not found");
     const email = changes.email === undefined ? row.email : normalizeEmail(changes.email);
-    const role = changes.role ?? row.role; const status = changes.status ?? row.status;
+    const role = changes.role ?? row.role; const status = changes.status ?? row.status; const organizationId = changes.organizationId ?? row.organization_id;
     if (!["admin", "user"].includes(role) || !["active", "disabled"].includes(status)) throw new Error("Invalid user attributes");
     protectLastAdmin(db, row, role, status);
     const timestamp = now();
-    db.prepare("UPDATE auth_users SET email=?,role=?,status=?,updated_at=? WHERE id=?").run(email, role, status, timestamp, userId);
+    db.prepare("UPDATE auth_users SET email=?,role=?,status=?,organization_id=?,updated_at=? WHERE id=?").run(email, role, status, organizationId, timestamp, userId);
     if (status === "disabled" || role !== row.role || email !== row.email) revokeCredentials(db, userId, timestamp);
     audit(db, "user_updated", userId, true, { role, status }, actorId);
-    return userFromRow({ ...row, email, role, status, updated_at: timestamp });
+    return userFromRow({ ...row, email, role, status, organization_id: organizationId, updated_at: timestamp });
   });
 }
 /** Deletion is deliberately a soft disable; history and subject identity survive. */
 export function deleteUser(userId: string, actorId?: string): boolean {
   const db = getDb();
   return runTransaction(db, () => {
-    const row = getUserRow(db, userId); if (!row) return false;
-    protectLastAdmin(db, row, row.role, "disabled");
-    const timestamp = now();
-    db.prepare("UPDATE auth_users SET status='disabled',updated_at=? WHERE id=?").run(timestamp, userId);
-    revokeCredentials(db, userId, timestamp);
-    audit(db, "user_deleted", userId, true, {}, actorId); return true;
+    const row = getUserRow(db, userId);
+    if (!row) return false;
+    protectLastAdmin(db, row, "user", "disabled");
+    revokeCredentials(db, userId, now());
+    db.prepare("DELETE FROM auth_reset_tokens WHERE user_id = ?").run(userId);
+    db.prepare("DELETE FROM auth_sessions WHERE user_id = ?").run(userId);
+    const res = db.prepare("DELETE FROM auth_users WHERE id = ?").run(userId);
+    audit(db, "user_deleted", userId, true, { email: row.email }, actorId);
+    return Number(res.changes || 0) > 0;
   });
 }
 /** Returns a random, single-use one-hour reset credential, not a temporary password. */

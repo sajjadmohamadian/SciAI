@@ -139,13 +139,6 @@ const NAV_ITEMS: NavItem[] = [
     icon: <BarChart3 className="h-4 w-4 text-amber-500" />,
     description: "Governed Research Exports",
   },
-  {
-    id: "admin",
-    label: "Workspace Administration",
-    section: "intelligence",
-    icon: <ShieldCheck className="h-4 w-4 text-ink-secondary" />,
-    description: "Admin-only account management",
-  },
 ];
 
 const SECTION_LABELS: Record<NavItem["section"], string> = {
@@ -362,6 +355,11 @@ export function Sidebar({
               <div className="truncate font-mono text-[10px] text-ink-muted">
                 {user?.email || "admin@sciai.local"}
               </div>
+              {(user as { organization_name?: string } | null)?.organization_name && (
+                <div className="mt-1.5 inline-flex max-w-full items-center rounded-md border border-border-subtle bg-surface-subtle px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
+                  <span className="truncate">{(user as { organization_name?: string }).organization_name}</span>
+                </div>
+              )}
             </div>
 
             {user?.role === "admin" && (

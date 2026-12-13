@@ -61,13 +61,13 @@ export async function exchangeOrcidCode(code: string): Promise<{ orcid: string; 
   };
 }
 
-export async function autoBuildOrcidCorpus(orcid: string): Promise<{ datasetId: string; count: number } | null> {
+export async function autoBuildOrcidCorpus(orcid: string, owner?: { userId?: string; organizationId?: string }): Promise<{ datasetId: string; count: number } | null> {
   try {
     const projects = loadAllProjects();
     const project = projects[0];
     if (!project) return null;
 
-    const existing = loadAllDatasets().find((d) => (d.name || "").includes(orcid));
+    const existing = loadAllDatasets().find((d) => (d.name || "").includes(orcid) && (!owner?.userId || d.owner_user_id === owner.userId));
     if (existing) {
       return { datasetId: existing.id, count: 0 };
     }
@@ -87,6 +87,9 @@ export async function autoBuildOrcidCorpus(orcid: string): Promise<{ datasetId: 
           dataset: {
             id: datasetId,
             project_id: project.id,
+            organization_id: owner?.organizationId || "org-default",
+            owner_user_id: owner?.userId,
+            visibility: "private",
             name: `ORCID Corpus — ${profile.name || orcid} (${orcid})`,
             source: "ORCID",
             database_type: "orcid",

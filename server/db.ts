@@ -63,7 +63,7 @@ export function migrateAuthSchema(db: DatabaseSync): void {
       );
     `);
     db.prepare(
-      "INSERT OR IGNORE INTO organizations (id, name, slug, plan, created_at) VALUES ('org-default', 'Default Research Workspace', 'default', 'enterprise', ?)"
+      "INSERT OR IGNORE INTO organizations (id, name, slug, plan, created_at) VALUES ('org-default', 'Admin Workspace', 'default', 'enterprise', ?)"
     ).run(new Date().toISOString());
     if (!columns('auth_users').has('organization_id')) {
       db.exec("ALTER TABLE auth_users ADD COLUMN organization_id TEXT NOT NULL DEFAULT 'org-default'");

@@ -112,9 +112,9 @@ function PasswordChangeGate() {
             onChange={(e) => setCurrent(e.target.value)}
           />
           <Input
-            label="New password (12+ characters)"
+            label="New password (8+ characters)"
             required
-            minLength={12}
+            minLength={8}
             autoComplete="new-password"
             type="password"
             value={next}
@@ -167,8 +167,8 @@ function PasswordChangeDialog({
     event.preventDefault();
     if (busy) return;
 
-    if (next.length < 12) {
-      setError("The new password must contain at least 12 characters.");
+    if (next.length < 8) {
+      setError("The new password must contain at least 8 characters.");
       return;
     }
     if (next !== confirm) {
@@ -232,11 +232,11 @@ function PasswordChangeDialog({
         </label>
 
         <label className="block space-y-1 text-sm text-ink-secondary">
-          <span>New password (at least 12 characters)</span>
+          <span>New password (at least 8 characters)</span>
           <input
             type="password"
             required
-            minLength={12}
+            minLength={8}
             autoComplete="new-password"
             value={next}
             onChange={(event) => setNext(event.target.value)}
@@ -249,7 +249,7 @@ function PasswordChangeDialog({
           <input
             type="password"
             required
-            minLength={12}
+            minLength={8}
             autoComplete="new-password"
             value={confirm}
             onChange={(event) => setConfirm(event.target.value)}

@@ -150,11 +150,11 @@ export function OverviewView({
 
     if (records.length === 0) {
       return {
-        minYear: 2018,
-        maxYear: 2025,
-        peakYear: 2024,
-        peakCount: 42,
-        cagr: "+18.4%",
+        minYear: 0,
+        maxYear: 0,
+        peakYear: 0,
+        peakCount: 0,
+        cagr: "0%",
         records: [],
       };
     }
@@ -169,11 +169,11 @@ export function OverviewView({
 
     if (sorted.length === 0) {
       return {
-        minYear: 2018,
-        maxYear: 2025,
-        peakYear: 2024,
-        peakCount: 42,
-        cagr: "+18.4%",
+        minYear: 0,
+        maxYear: 0,
+        peakYear: 0,
+        peakCount: 0,
+        cagr: "0%",
         records: [],
       };
     }

@@ -195,12 +195,20 @@ const canAccessDataset = (req: express.Request, ds: Dataset | null | undefined):
   if (!userAuthEnabled()) return true;
   const session = requestSession(req);
   if (!session) return true; // Integration token path
-  const dsOrg = ds.organization_id || "org-default";
-  if (dsOrg !== session.user.organizationId) return false;
-  if (ds.visibility === "private" && ds.owner_user_id && ds.owner_user_id !== session.user.id && session.user.role !== "admin") {
+  if (ds.owner_user_id) {
+    if (ds.owner_user_id === session.user.id) return true;
+    if (
+      ds.visibility === "organization" &&
+      ds.organization_id &&
+      ds.organization_id !== "org-individual" &&
+      ds.organization_id === session.user.organizationId
+    ) {
+      return true;
+    }
     return false;
   }
-  return true;
+  const dsOrg = ds.organization_id || "org-default";
+  return dsOrg === session.user.organizationId && session.user.role === "admin";
 };
 
 const listAccessibleDatasets = (req: express.Request): Dataset[] => {
@@ -218,8 +226,10 @@ const canAccessAnalysis = (req: express.Request, a: Analysis | null | undefined)
     const ds = datasets.get(dsId);
     if (ds) return canAccessDataset(req, ds);
   }
+  const ownerId = (a as { owner_user_id?: string }).owner_user_id;
+  if (ownerId) return ownerId === session.user.id;
   const aOrg = (a as { organization_id?: string }).organization_id || "org-default";
-  return aOrg === session.user.organizationId;
+  return aOrg === session.user.organizationId && session.user.role === "admin";
 };
 
 const listAccessibleAnalyses = (req: express.Request): Analysis[] => {
@@ -2654,7 +2664,7 @@ app.get(["/api/projects/:project_id", "/projects/:project_id"], (req, res) => {
 app.get(["/api/projects/:project_id/dashboard", "/projects/:project_id/dashboard"], (req, res) => {
   const p = projects.get(req.params.project_id) || defaultProject;
   const projectDatasets = listAccessibleDatasets(req).filter((d) => !d.project_id || d.project_id === p.id);
-  const projectAnalyses = Array.from(analyses.values()).filter(
+  const projectAnalyses = listAccessibleAnalyses(req).filter(
     (a) => !a.project_id || a.project_id === p.id
   );
 
@@ -2674,8 +2684,8 @@ app.get(["/api/projects/:project_id/dashboard", "/projects/:project_id/dashboard
 
 app.get(["/api/projects/:project_id/overview", "/projects/:project_id/overview"], (req, res) => {
   const p = projects.get(req.params.project_id) || defaultProject;
-  const projectDatasets = Array.from(datasets.values());
-  const projectAnalyses = Array.from(analyses.values());
+  const projectDatasets = listAccessibleDatasets(req);
+  const projectAnalyses = listAccessibleAnalyses(req);
   res.json({
     project: p,
     datasets: projectDatasets,
@@ -2689,7 +2699,7 @@ app.get(["/api/datasets", "/datasets"], (req, res) => {
 });
 
 app.get(["/api/projects/:project_id/datasets", "/projects/:project_id/datasets"], (req, res) => {
-  res.json(Array.from(datasets.values()));
+  res.json(listAccessibleDatasets(req));
 });
 
 app.get(["/api/datasets/:dataset_id", "/datasets/:dataset_id"], (req, res) => {
@@ -2719,7 +2729,7 @@ function evictDeletedDatasets(results: ReturnType<typeof deleteDatasetsCascadeTr
   }
 }
 
-app.post(["/api/datasets/bulk-delete", "/datasets/bulk-delete"], requireApiToken, requireAdminIfUserAuth, (req, res) => {
+app.post(["/api/datasets/bulk-delete", "/datasets/bulk-delete"], requireApiToken, (req, res) => {
   const ids: unknown = req.body?.dataset_ids;
   if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100 ||
       ids.some((id) => typeof id !== "string" || !id.trim() || id.length > 256) ||
@@ -2755,8 +2765,11 @@ app.patch(["/api/datasets/:dataset_id/visibility", "/datasets/:dataset_id/visibi
     return res.status(404).json({ error: "Dataset not found" });
   }
   const session = requestSession(req);
-  if (session && ds.owner_user_id && ds.owner_user_id !== session.user.id && session.user.role !== "admin") {
-    return res.status(403).json({ error: "Only the dataset owner or organization admin can change visibility" });
+  if (session && ds.owner_user_id && ds.owner_user_id !== session.user.id) {
+    return res.status(403).json({ error: "Only the dataset owner can change workspace visibility" });
+  }
+  if (session && session.user.organizationId === "org-individual" && req.body?.visibility === "organization") {
+    return res.status(400).json({ error: "Independent researcher workspaces are strictly private" });
   }
   const visibility = req.body?.visibility === "private" ? "private" : "organization";
   const updated: Dataset = { ...ds, visibility };
@@ -2764,7 +2777,7 @@ app.patch(["/api/datasets/:dataset_id/visibility", "/datasets/:dataset_id/visibi
   upsertDataset(updated);
   res.json(updated);
 });
-app.delete(["/api/datasets/:dataset_id", "/datasets/:dataset_id"], requireApiToken, requireAdminIfUserAuth, (req, res) => {
+app.delete(["/api/datasets/:dataset_id", "/datasets/:dataset_id"], requireApiToken, (req, res) => {
   const datasetId = req.params.dataset_id;
   const ds = getAuthoritativeDataset(datasetId);
   if (!ds || !canAccessDataset(req, ds)) {
@@ -2875,7 +2888,7 @@ app.post(["/api/datasets/upload", "/datasets/upload"], requireUploadPermission, 
         project_id: defaultProject.id,
         organization_id: getRequestOrgId(req),
         owner_user_id: requestSession(req)?.user.id,
-        visibility: req.body?.visibility === "private" ? "private" : "organization",
+        visibility: req.body?.visibility === "organization" && getRequestOrgId(req) !== "org-individual" ? "organization" : "private",
         name: `${cleanName} (${resolvedSource})`,
         source: resolvedSource,
         record_count: documents.length,
@@ -2932,6 +2945,9 @@ app.post(["/api/datasets/upload", "/datasets/upload"], requireUploadPermission, 
       const combinedDataset: Dataset = {
         id: combinedDatasetId,
         project_id: defaultProject.id,
+        organization_id: getRequestOrgId(req),
+        owner_user_id: requestSession(req)?.user.id,
+        visibility: "private",
         name: `Multi-Database Fusion Corpus (${mergeResult.databases_included.join(" + ")})`,
         source: "Multi-Source Fusion",
         record_count: mergeResult.final_unique_count,
@@ -3031,6 +3047,9 @@ app.post(["/api/datasets/load-sample-cohort", "/datasets/load-sample-cohort"], r
       const ds: Dataset = {
         id: dsId,
         project_id: defaultProject.id,
+        organization_id: getRequestOrgId(req),
+        owner_user_id: requestSession(req)?.user.id,
+        visibility: "private",
         name: sample.name,
         source: sample.src,
         record_count: documents.length,
@@ -3080,6 +3099,9 @@ app.post(["/api/datasets/load-sample-cohort", "/datasets/load-sample-cohort"], r
     const unifiedDataset: Dataset = {
       id: unifiedDsId,
       project_id: defaultProject.id,
+      organization_id: getRequestOrgId(req),
+      owner_user_id: requestSession(req)?.user.id,
+      visibility: "private",
       name: "Consolidated 6-Database Master Corpus (WoS + Scopus + PubMed + OpenAlex + Dimensions + Lens)",
       source: "Multi-Source Fusion",
       record_count: mergeSummary.final_unique_count,
@@ -3161,10 +3183,10 @@ app.post(["/api/datasets/smart-merge", "/datasets/smart-merge"], requireApiToken
     if (Array.isArray(dataset_ids) && dataset_ids.length > 0) {
       targetDatasets = dataset_ids
         .map((id: string) => datasets.get(id))
-        .filter(Boolean) as Dataset[];
+        .filter((d): d is Dataset => Boolean(d && canAccessDataset(req, d)));
     } else {
       // Use all current datasets
-      targetDatasets = Array.from(datasets.values());
+      targetDatasets = listAccessibleDatasets(req);
     }
 
     if (targetDatasets.length === 0) {
@@ -3206,6 +3228,9 @@ app.post(["/api/datasets/smart-merge", "/datasets/smart-merge"], requireApiToken
     const newMergedDataset: Dataset = {
       id: mergedId,
       project_id: defaultProject.id,
+      organization_id: getRequestOrgId(req),
+      owner_user_id: requestSession(req)?.user.id,
+      visibility: "private",
       name: datasetName,
       source: `Multi-Source Fusion (${summary.databases_included.length} DBs)`,
       record_count: summary.final_unique_count,
@@ -3618,8 +3643,8 @@ app.get(["/api/datasets/:dataset_id/export", "/datasets/:dataset_id/export"], re
 // ============================================================================
 // POWER BI JSON WEB EXPORT (Import mode; not OData or DirectQuery)
 // ============================================================================
-function buildPowerBIDataModel(targetDatasetId?: string, versionId?: string) {
-  const targetDs = targetDatasetId ? datasets.get(targetDatasetId) : Array.from(datasets.values())[0];
+function buildPowerBIDataModel(targetDatasetId?: string, versionId?: string, req?: express.Request) {
+  const targetDs = targetDatasetId ? (!req || canAccessDataset(req, datasets.get(targetDatasetId)) ? datasets.get(targetDatasetId) : undefined) : (req ? listAccessibleDatasets(req)[0] : Array.from(datasets.values())[0]);
   if (!targetDs) {
     throw new Error("Dataset not found");
   }
@@ -4186,7 +4211,7 @@ app.get(["/api/powerbi/download-pbids", "/powerbi/download-pbids"], requireApiTo
 // Compatibility endpoint: inspect the current immutable import version without modifying research data.
 app.post(["/api/powerbi/simulate-live-refresh", "/powerbi/simulate-live-refresh"], requireApiToken, (req, res) => {
   const datasetId = typeof req.body?.dataset_id === "string" ? req.body.dataset_id : undefined;
-  const targetDs = datasetId ? datasets.get(datasetId) : Array.from(datasets.values())[0];
+  const targetDs = datasetId ? (canAccessDataset(req, datasets.get(datasetId)) ? datasets.get(datasetId) : undefined) : listAccessibleDatasets(req)[0];
   if (!targetDs) return res.status(404).json({ error: "Dataset not found" });
   const version = getLatestDatasetVersion(targetDs.id);
   res.json({
@@ -5032,6 +5057,9 @@ app.post("/api/openalex/import", requireApiToken, (req, res) => {
     const newDataset: Dataset = {
       id: dsId,
       project_id: defaultProject.id,
+      organization_id: getRequestOrgId(req),
+      owner_user_id: requestSession(req)?.user.id,
+      visibility: "private",
       name,
       description: `Live imported via OpenAlex REST API for query "${query || "all"}". Includes citation counts, open access metadata, and referenced works count.`,
       status: "ready",
@@ -5160,6 +5188,9 @@ app.post("/api/orcid/import", requireApiToken, async (req, res) => {
     const newDataset: Dataset = {
       id: dsId,
       project_id: defaultProject.id,
+      organization_id: getRequestOrgId(req),
+      owner_user_id: requestSession(req)?.user.id,
+      visibility: "private",
       name,
       description: `Imported via ORCID Public API v3.0 for ${profile.name} (${normalized})${profile.affiliation ? ` · ${profile.affiliation}` : ""}.`,
       status: "ready",
