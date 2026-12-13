@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { Analysis, Dataset } from "../types.js";
 import { AiIntelligenceView } from "./AiIntelligenceView.js";
 import {
@@ -457,7 +457,7 @@ ${blocksMd}
             AI Synthesis &amp; Publication Suite
           </span>
           <h1 className="mt-1 text-xl font-black tracking-tight text-ink-primary">
-            AI &amp; Executive Reports Studio
+            Reports &amp; Exports Studio
           </h1>
           <p className="mt-1 max-w-3xl text-xs leading-relaxed text-ink-muted">
             Download ready-made scientometric report packages, organize or
@@ -1073,7 +1073,7 @@ ${blocksMd}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-ink-muted">Power BI Connector</span>
+                  <span className="text-ink-muted">Power BI (local)</span>
                   <a
                     href={`/api/powerbi/download-pbids?dataset_id=${datasetId}`}
                     className="font-mono text-[11px] font-bold text-brand-500 underline"

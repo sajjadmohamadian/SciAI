@@ -550,7 +550,7 @@ export function ThematicEvolutionStudio({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="sciai-kicker whitespace-nowrap text-brand-500!">
-              Scientometrics Evolution Lab
+              Research Intelligence • Evolution Lab
             </span>
             <span className="whitespace-nowrap rounded-md border border-brand-200 bg-brand-50 px-2 py-0.5 text-[10px] font-bold text-brand-700">
               Cobo (2011) &amp; SciMAT / Bibliometrix
@@ -558,7 +558,7 @@ export function ThematicEvolutionStudio({
           </div>
           <h1 className="mt-2 flex items-center gap-3 text-2xl font-black tracking-tight text-ink-primary sm:text-3xl">
             <GitBranch className="h-7 w-7 shrink-0 text-brand-500 sm:h-8 sm:w-8" />
-            <span className="min-w-0">Thematic Evolution &amp; Slicing</span>
+            <span className="min-w-0">Topic &amp; Theme Evolution</span>
           </h1>
           <p className="mt-2 max-w-3xl text-xs leading-relaxed text-ink-muted">
             Longitudinal science mapping: divide the corpus into sequential time

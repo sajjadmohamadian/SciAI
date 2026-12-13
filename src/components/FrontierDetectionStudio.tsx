@@ -270,10 +270,10 @@ export function FrontierDetectionStudio({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="sciai-kicker whitespace-nowrap text-status-warning-text!">
-              Scientometrics Lab • Module 2
+              Research Intelligence Lab • Module 2
             </span>
             <span className="whitespace-nowrap rounded-md border border-status-warning-border bg-status-warning-bg px-2 py-0.5 text-[10px] font-bold text-status-warning-text">
-              Dynamics &amp; Frontier Detection
+              Emerging Topics &amp; Dynamics
             </span>
             <span className="whitespace-nowrap rounded-md border border-status-danger-border bg-status-danger-bg px-2 py-0.5 text-[10px] font-bold text-status-danger-text">
               Kleinberg (2003) &amp; van Raan (2004) / Ke et al. (2015)
@@ -282,7 +282,7 @@ export function FrontierDetectionStudio({
           <h1 className="mt-2 flex items-center gap-3 text-2xl font-black tracking-tight text-ink-primary sm:text-3xl">
             <Flame className="h-7 w-7 shrink-0 text-status-danger-text sm:h-8 sm:w-8" />
             <span className="min-w-0">
-              Topic Dynamics &amp; Emerging Frontier Detection
+              Emerging Topics &amp; Dynamics
             </span>
           </h1>
           <p className="mt-2 max-w-3xl text-xs leading-relaxed text-ink-muted">

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { Dataset, BibliometricDocument, Analysis } from "../types.js";
 import {
   BarChart3,
@@ -850,12 +850,12 @@ export function DescriptiveAnalyticsStudio({
         <div>
           <div className="flex items-center gap-2">
             <span className="rounded-md border border-brand-200 bg-brand-50 px-2 py-0.5 font-mono text-[10px] font-bold text-brand-700">
-              Descriptive & Entity Analytics
+              Authors, Sources & Institutions
             </span>
           </div>
 
           <h1 className="mt-1.5 text-2xl font-black tracking-tight text-ink-primary sm:text-3xl">
-            Descriptive & Entity Analytics Studio
+            Authors, Sources & Institutions Studio
           </h1>
 
           <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-muted">

@@ -72,7 +72,7 @@ export function AiIntelligenceView({ datasets = [], selectedDatasetId: externalD
   >([
     {
       role: "ai",
-      text: `Hello! I am your Scientometric AI Research Assistant powered by SciAI's multi-provider AI router.
+      text: `Hello! I am your SciAI Research Intelligence Assistant powered by SciAI's multi-provider AI router.
 I am grounded directly in your active workspace containing ${datasets.length} datasets and ${analyses.length} completed analysis runs.
 
 You can ask me questions such as:
@@ -471,7 +471,7 @@ You can ask me questions such as:
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-black tracking-tight text-ink-primary">
-                  AI Research Assistance Studio
+                  AI-Assisted Interpretation Studio
                 </h2>
                 <span className="whitespace-nowrap rounded-full border border-brand-200 bg-brand-50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-brand-700">
                   Multi-provider AI
@@ -581,7 +581,7 @@ You can ask me questions such as:
             <div className="flex items-center gap-2.5">
               <BrainCircuit className="h-4 w-4 text-brand-500" />
               <span className="text-xs font-black text-ink-primary">
-                Corpus-Grounded Scientometric RAG Assistant
+                Corpus-Grounded Research Intelligence RAG Assistant
               </span>
             </div>
             <span className="tabular-metrics text-[10px] font-semibold text-ink-subtle">

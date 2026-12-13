@@ -585,7 +585,7 @@ function AdminUsers({ actorId }: { actorId: string }) {
         <div>
           <p className="sciai-kicker mb-1">Governance &amp; Access Control</p>
           <h1 className="text-xl font-black tracking-tight text-ink-primary">
-            User Administration
+            Workspace Administration
           </h1>
           <p className="mt-1 max-w-3xl text-xs leading-relaxed text-ink-muted">
             Create individual or bulk researcher accounts via Excel/CSV, manage

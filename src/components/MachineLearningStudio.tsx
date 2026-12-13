@@ -333,7 +333,7 @@ export function MachineLearningStudio({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-black tracking-tight text-ink-primary">
-                  Scientometric Machine Learning Studio
+                  Text Mining & Modeling Studio
                 </h2>
                 <span className="whitespace-nowrap rounded-full border border-status-success-border bg-status-success-bg px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-status-success-text">
                   Native TS Engine

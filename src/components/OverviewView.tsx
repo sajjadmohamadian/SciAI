@@ -356,7 +356,7 @@ export function OverviewView({
     },
     {
       id: "descriptive",
-      title: "Descriptive & Entity Analytics",
+      title: "Authors, Sources & Institutions",
       category: "descriptive",
       desc: "Explore publications, authors, institutions and citations.",
       icon: <TrendingUp className="h-4 w-4 text-brand-600" />,
@@ -396,7 +396,7 @@ export function OverviewView({
     },
     {
       id: "thematic",
-      title: "Thematic Evolution",
+      title: "Topic & Theme Evolution",
       category: "temporal",
       desc: "Map research themes and their evolution over time.",
       icon: <GitBranch className="h-4 w-4 text-brand-600" />,
@@ -444,7 +444,7 @@ export function OverviewView({
     },
     {
       id: "ai",
-      title: "AI Research Assistance",
+      title: "AI-Assisted Interpretation",
       category: "ai",
       desc: "Generate grounded synthesis from deterministic metrics.",
       icon: <Sparkles className="h-4 w-4 text-brand-600" />,
@@ -452,7 +452,7 @@ export function OverviewView({
     },
     {
       id: "reports",
-      title: "Executive Reports",
+      title: "Reports & Exports",
       category: "delivery",
       desc: "Bring your research intelligence into focus.",
       icon: <FileText className="h-4 w-4 text-brand-600" />,
@@ -460,7 +460,7 @@ export function OverviewView({
     },
     {
       id: "powerbi",
-      title: "Power BI Connector",
+      title: "Power BI (local)",
       category: "delivery",
       desc: "Export versioned datasets for BI dashboards and reporting.",
       icon: <BarChart3 className="h-4 w-4 text-brand-600" />,
@@ -604,12 +604,12 @@ export function OverviewView({
           <div className="space-y-4 lg:col-span-7">
             <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-sky-200 uppercase">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>AI RESEARCH ASSISTANCE</span>
+              <span>AI-ASSISTED INTERPRETATION</span>
             </div>
 
             <div>
               <h2 className="text-2xl font-bold tracking-tight text-white">
-                Executive Scientometric Synthesis
+                Executive Research Intelligence Synthesis
               </h2>
               <p className="mt-1.5 text-sm text-slate-200">
                 AI-assisted interpretation of research frontiers, author collaboration hubs, and citation momentum.

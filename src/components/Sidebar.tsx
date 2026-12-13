@@ -374,7 +374,7 @@ export function Sidebar({
                 className="mt-1 flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary"
               >
                 <ShieldCheck className="h-3.5 w-3.5 text-brand-500" />
-                <span>User Administration</span>
+                <span>Workspace Administration</span>
               </button>
             )}
 

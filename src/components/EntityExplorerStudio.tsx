@@ -736,7 +736,7 @@ export function EntityExplorerStudio({
         <div className="min-w-0">
           <p className="sciai-kicker">Entity & Actor Intelligence</p>
           <h1 className="mt-1.5 text-2xl font-black tracking-tight text-ink-primary sm:text-3xl">
-            Scientometric Entity Explorer
+            Authors, Sources & Institutions Explorer
           </h1>
 
           <p className="mt-2 max-w-3xl text-xs leading-relaxed text-ink-muted">

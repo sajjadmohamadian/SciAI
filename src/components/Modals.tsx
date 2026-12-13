@@ -45,7 +45,7 @@ export function RunAnalysisModal({
     versions.some((v) => v.id === selectedVersionId);
 
   return (
-    <Modal title="Run Scientometric Analysis" onClose={onClose}>
+    <Modal title="Run Research Intelligence Analysis" onClose={onClose}>
       <p className="text-xs text-ink-muted">
         Select a bibliometric dataset version and choose an analytical method
         from the SciAI capability registry.

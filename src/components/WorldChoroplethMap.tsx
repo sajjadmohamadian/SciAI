@@ -250,7 +250,7 @@ export function WorldChoroplethMap({
 
       {/* Color Intensity Legend */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold text-slate-500">
-        <span>Hover any country to view full scientometric profile</span>
+        <span>Hover any country to view full research profile</span>
         <div className="flex items-center gap-2">
           <span>Low</span>
           <div className="flex items-center gap-1">

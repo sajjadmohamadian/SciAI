@@ -560,7 +560,7 @@ export function DatasetsView({
 
                       <div className="rounded-xl border border-border-default bg-surface-subtle p-4">
                         <div className="text-xs font-bold text-ink-primary">
-                          Ready for Scientometric Intelligence
+                          Ready for Research Intelligence
                         </div>
                         <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                           This dataset is indexed and ready for publication year distributions,
