@@ -1,6 +1,6 @@
 {
   "name": "SciAI",
-  "description": "SciAI is a self-hosted research-intelligence platform for multi-source bibliographic corpora, scientometric analysis, citation networks, AI-assisted interpretation, and enterprise reporting.",
+  "description": "SciAI is a Research Intelligence Platform that turns multi-source bibliographic corpora into auditable analytics, network & topic dynamics, strategic benchmarking, and AI-assisted interpretation.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_AI_PROVIDER_ROUTER"]
 }

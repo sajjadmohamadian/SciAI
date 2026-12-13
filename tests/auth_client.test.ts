@@ -15,13 +15,13 @@ describe("session-aware browser requests", () => {
   test("navigation preserves reports and AI while hiding administration from users and local mode", () => {
     for (const isAdmin of [false, true]) {
       const html = renderToStaticMarkup(createElement(AuthProvider, null, createElement(Sidebar, { activeTab: "overview", onChangeTab: () => {}, isAdmin })));
-      assert(html.includes("Executive Reports"));
-      assert(html.includes("AI Research Assistance"));
+      assert(html.includes("Reports &amp; Exports"));
+      assert(html.includes("AI-Assisted Interpretation"));
       assert(html.includes("Dataset &amp; Corpus Pipeline"));
-      assert.equal(html.includes("User Administration"), isAdmin);
+      assert.equal(html.includes("Workspace Administration"), isAdmin);
     }
     const local = renderToStaticMarkup(createElement(AuthProvider, null, createElement(Sidebar, { activeTab: "overview", onChangeTab: () => {} })));
-    assert.equal(local.includes("User Administration"), false);
+    assert.equal(local.includes("Workspace Administration"), false);
   });
   test("attaches in-memory CSRF only to same-origin mutations with every header representation", async () => {
     const session = { enabled: true, csrfToken: "memory-only" };

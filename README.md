@@ -1,6 +1,6 @@
 # SciAI
 
-SciAI is a React/TypeScript and Express application for transparent bibliometric, scientometric, and data-analysis workflows.
+SciAI is a Research Intelligence Platform built with React, TypeScript, and Express that turns multi-source bibliographic corpora into auditable analytics, network & topic dynamics, strategic benchmarking, and AI-assisted interpretation - supporting researchers, research institutions, and science-policy organizations.
 
 ## Development
 
@@ -45,6 +45,10 @@ SciAI uses a controlled vocabulary for scientific and product-facing language:
 - **Publication** means a scholarly work counted in scientometric metrics.
 - **Data source**, **bibliographic database**, and **bibliographic index** are distinct source concepts and should not be used interchangeably.
 - **AI-assisted** output is interpretive; deterministic SciAI metrics remain authoritative, and unsupported values are reported as `unavailable`.
+- **Data Provenance** means the origin, source lineage, and transformation history of a dataset or record.
+- **Analysis Run** means a specific, reproducible execution of an analytical capability recorded together with its input parameters.
+- **Method Version** means the explicit version identifier of the analytical method or algorithm used to produce a result.
+- **Audit Trail** means a chronological, traceable history of system operations, workflow decisions, and state changes.
 
 ## AI provider configuration
 

@@ -1,3 +1,4 @@
+import { STUDIO_LABELS } from "../utils/studioLabels.js";
 import React from "react";
 import { BRAND } from "../brand.js";
 import { NavTab } from "./Sidebar.js";
@@ -33,32 +34,7 @@ export function Header({
   syncingOrcid,
   onSyncMyOrcid,
 }: Props) {
-  const titles: Record<NavTab, { label: string }> = {
-    overview: { label: "Overview" },
-    "corpus-pipeline": { label: "Dataset & Corpus Pipeline" },
-    "data-hygiene": { label: "Dataset & Corpus Pipeline" },
-    datasets: { label: "Dataset & Corpus Pipeline" },
-    openalex: { label: "Dataset & Corpus Pipeline" },
-    merge: { label: "Dataset & Corpus Pipeline" },
-    descriptive: { label: "Descriptive & Entity Analytics" },
-    analyses: { label: "Descriptive & Entity Analytics" },
-    entities: { label: "Entity Explorer" },
-    authors: { label: "Entity Explorer" },
-    sources: { label: "Entity Explorer" },
-    keywords: { label: "Entity Explorer" },
-    thematic: { label: "Thematic Evolution" },
-    frontier: { label: "Dynamics & Frontier Detection" },
-    historical: { label: "HistCite & RPYS" },
-    collaboration: { label: "Network Analysis" },
-    ml: { label: "Machine Learning" },
-    benchmark: { label: "Comparative Benchmarking" },
-    powerbi: { label: "Power BI Connector" },
-    reports: { label: "Executive Reports" },
-    ai: { label: "AI Research Assistance" },
-    admin: { label: "User Administration" },
-  };
-
-  const current = titles[activeTab] || titles.overview;
+  const current = STUDIO_LABELS[activeTab] || STUDIO_LABELS.overview;
 
   return (
     <header className="sticky top-0 z-20 border-b border-border-default bg-surface-canvas/95 backdrop-blur-xs">
