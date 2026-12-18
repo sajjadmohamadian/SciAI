@@ -406,7 +406,6 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                 ))}
               </select>
             </div>
-            </div>
 
             {groupMode === "datasets" ? (
               <>
@@ -453,12 +452,13 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
               disabled={loading}
               onClick={runBenchmark}
               icon={
-                !loading ? <RefreshCw className="h-3.5 w-3.5" /> : undefined
+                !loading ? <RefreshCw className="shrink-0 h-3.5 w-3.5" /> : undefined
               }
               className="shrink-0"
             >
               Compute Benchmark
             </Button>
+            </div>
           </div>
         </div>
 

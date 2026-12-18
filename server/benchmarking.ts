@@ -162,6 +162,165 @@ export interface BenchmarkReport {
 // -------------------------------------------------------------
 // Biblium Comparative Benchmarking Engine
 // -------------------------------------------------------------
+
+// --- Rigorous Statistical Helpers (Seeded PRNG, Exact t/Beta, Fisher Exact, Missing Data) ---
+function createSeededRng(seed: number = 42): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function parseValidCitations(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function parseValidYear(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1900 && n <= 2030 ? n : null;
+}
+
+function normalizeDoi(value: unknown): string {
+  if (!value) return "";
+  return String(value)
+    .toLowerCase()
+    .trim()
+    .replace(/^https?:\/\/(dx\.)?doi\.org\//, "")
+    .replace(/^doi:\s*/, "")
+    .replace(/[.,;)\]]+$/, "")
+    .trim();
+}
+
+function normalizeUnicodeTitle(value: unknown): string {
+  if (!value) return "";
+  return String(value)
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "")
+    .trim();
+}
+
+function logGamma(z: number): number {
+  const c = [
+    76.18009172947146, -86.50532032941677, 24.01409824083091,
+    -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5,
+  ];
+  let x = z;
+  let y = z;
+  let tmp = x + 5.5;
+  tmp -= (x + 0.5) * Math.log(tmp);
+  let ser = 1.000000000190015;
+  for (let j = 0; j < 6; j++) ser += c[j] / ++y;
+  return -tmp + Math.log((2.5066282746310005 * ser) / x);
+}
+
+function logFactorial(n: number): number {
+  return n <= 1 ? 0 : logGamma(n + 1);
+}
+
+function betaContinuedFraction(x: number, a: number, b: number): number {
+  const maxIter = 200;
+  const eps = 3e-7;
+  const fpMin = 1e-30;
+  const qab = a + b;
+  const qap = a + 1;
+  const qam = a - 1;
+  let c = 1;
+  let d = 1 - (qab * x) / qap;
+  if (Math.abs(d) < fpMin) d = fpMin;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= maxIter; m++) {
+    const m2 = 2 * m;
+    let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < fpMin) d = fpMin;
+    c = 1 + aa / c;
+    if (Math.abs(c) < fpMin) c = fpMin;
+    d = 1 / d;
+    h *= d * c;
+    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2));
+    d = 1 + aa * d;
+    if (Math.abs(d) < fpMin) d = fpMin;
+    c = 1 + aa / c;
+    if (Math.abs(c) < fpMin) c = fpMin;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < eps) break;
+  }
+  return h;
+}
+
+function regularizedBeta(x: number, a: number, b: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const bt = Math.exp(
+    logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x)
+  );
+  if (x < (a + 1) / (a + b + 2)) {
+    return (bt * betaContinuedFraction(x, a, b)) / a;
+  }
+  return 1 - (bt * betaContinuedFraction(1 - x, b, a)) / b;
+}
+
+function studentTTwoTailedP(tAbs: number, df: number): number {
+  if (!Number.isFinite(tAbs) || df <= 0) return 1;
+  const x = df / (df + tAbs * tAbs);
+  return Math.min(1, Math.max(0, regularizedBeta(x, df / 2, 0.5)));
+}
+
+function studentTCritical95(df: number): number {
+  if (df <= 0) return 1.96;
+  let lo = 0;
+  let hi = 20;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    const p = studentTTwoTailedP(mid, df);
+    if (p > 0.05) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+function hypergeometricProb(a: number, r1: number, r2: number, c1: number, n: number): number {
+  return Math.exp(
+    logFactorial(r1) + logFactorial(r2) + logFactorial(c1) + logFactorial(n - c1) -
+    (logFactorial(n) + logFactorial(a) + logFactorial(r1 - a) + logFactorial(c1 - a) + logFactorial(r2 - (c1 - a)))
+  );
+}
+
+function fisherExactTwoTailed(a11: number, a12: number, a21: number, a22: number): number {
+  const r1 = a11 + a12;
+  const r2 = a21 + a22;
+  const c1 = a11 + a21;
+  const n = r1 + r2;
+  if (n <= 0) return 1;
+  const minA = Math.max(0, c1 - r2);
+  const maxA = Math.min(r1, c1);
+  const pObs = hypergeometricProb(a11, r1, r2, c1, n);
+  let pSum = 0;
+  for (let a = minA; a <= maxA; a++) {
+    const pa = hypergeometricProb(a, r1, r2, c1, n);
+    if (pa <= pObs + 1e-12) pSum += pa;
+  }
+  return Math.min(1, Math.max(0, pSum));
+}
+
+function standardNormalCdf(z: number): number {
+  const absZ = Math.abs(z);
+  const t = 1 / (1 + 0.2316419 * absZ);
+  const poly = t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  const upper = (1 / Math.sqrt(2 * Math.PI)) * Math.exp(-0.5 * absZ * absZ) * poly;
+  return z >= 0 ? 1 - upper : upper;
+}
+
 export class BibliumBenchmarkingEngine {
   docsA: BibliometricDocument[];
   docsB: BibliometricDocument[];
@@ -252,9 +411,9 @@ export class BibliumBenchmarkingEngine {
     const uncitedCount = citationsList.filter((c) => c === 0).length;
     const uncitedRate = Number(((uncitedCount / n) * 100).toFixed(1));
 
-    // Top 10% threshold
-    const top10Idx = Math.max(0, Math.floor(n * 0.1) - 1);
-    const top10PctCitations = citationsList[top10Idx] || citationsList[0] || 0;
+    // Top 10% threshold (no fallback invention when 90th percentile is 0)
+    const top10Idx = Math.max(0, Math.ceil(n * 0.1) - 1);
+    const top10PctCitations = citationsList.length > 0 ? (citationsList[top10Idx] ?? 0) : 0;
 
     // Authors per paper
     let totalAuthors = 0;
@@ -279,16 +438,24 @@ export class BibliumBenchmarkingEngine {
     const sortedVenues = Object.entries(venueCounts).sort((a, b) => b[1] - a[1]);
     const uniqueVenues = sortedVenues.length;
 
-    // Bradford Zone 1 (Core = ~33.3% of docs)
+    // Bradford 3-zone partition (~1/3 of docs per zone) and geometric multiplier k = sqrt((z2/z1)*(z3/z2))
     const oneThird = n / 3;
-    let bradfordCoreCount = 0;
+    const twoThirds = (2 * n) / 3;
+    let z1 = 0, z2 = 0, z3 = 0;
     let runningDocs = 0;
     for (const [, cnt] of sortedVenues) {
       runningDocs += cnt;
-      bradfordCoreCount++;
-      if (runningDocs >= oneThird) break;
+      if (z1 === 0 || runningDocs - cnt < oneThird) z1++;
+      else if (runningDocs - cnt < twoThirds) z2++;
+      else z3++;
     }
-    const bradfordK = Number((Math.max(1, uniqueVenues / Math.max(1, bradfordCoreCount * 2))).toFixed(2));
+    const bradfordCoreCount = z1;
+    let bradfordK = 1;
+    if (z1 > 0 && z2 > 0 && z3 > 0) {
+      bradfordK = Number(Math.sqrt((z2 / z1) * (z3 / z2)).toFixed(2));
+    } else if (z1 > 0 && z2 > 0) {
+      bradfordK = Number((z2 / z1).toFixed(2));
+    }
 
     // Keywords
     const keywordSet = new Set<string>();
@@ -299,16 +466,18 @@ export class BibliumBenchmarkingEngine {
       kws.forEach((k) => keywordSet.add(k.toLowerCase().trim()));
     });
 
-    // Timespan & CAGR
-    const years = docs.map((d) => Number(d.year) || 2020).filter((y) => y > 1900 && y <= 2030);
-    const minYear = years.length ? Math.min(...years) : 2020;
-    const maxYear = years.length ? Math.max(...years) : 2024;
-    const timespan = `${minYear}–${maxYear}`;
+    // Timespan & CAGR strictly from valid publication years (no fabricated default years)
+    const years = docs.map((d) => parseValidYear(d.year)).filter((y): y is number => y !== null);
+    const minYear = years.length ? Math.min(...years) : null;
+    const maxYear = years.length ? Math.max(...years) : null;
+    const timespan = minYear !== null && maxYear !== null ? `${minYear}?${maxYear}` : "Unavailable";
 
-    const startDocs = docs.filter((d) => (d.year || minYear) === minYear).length || 1;
-    const endDocs = docs.filter((d) => (d.year || maxYear) === maxYear).length || 1;
-    const yearSpan = Math.max(1, maxYear - minYear);
-    const cagr = Number(((Math.pow(endDocs / startDocs, 1 / yearSpan) - 1) * 100).toFixed(1));
+    const startDocs = minYear !== null ? years.filter((y) => y === minYear).length : 0;
+    const endDocs = maxYear !== null ? years.filter((y) => y === maxYear).length : 0;
+    const yearSpan = minYear !== null && maxYear !== null ? maxYear - minYear : 0;
+    const cagr = startDocs > 0 && endDocs > 0 && yearSpan > 0
+      ? Number(((Math.pow(endDocs / startDocs, 1 / yearSpan) - 1) * 100).toFixed(1))
+      : 0;
 
     return {
       name,
@@ -382,14 +551,21 @@ export class BibliumBenchmarkingEngine {
   }
 
     // Compute Umek (2026) BiblioGroup Overlap Diagnostics (Cover vs Partition)
+  private getCanonicalDocKey(d: BibliometricDocument): string {
+    const doi = normalizeDoi(d.doi || (d as any).DOI);
+    if (doi) return `doi:${doi}`;
+    const ut = String((d as any).UT || "").trim().toLowerCase();
+    if (ut) return `ut:${ut}`;
+    const title = normalizeUnicodeTitle(d.title || (d as any).TI);
+    const yr = parseValidYear(d.year);
+    if (title && yr !== null) return `ty:${title.slice(0, 120)}:${yr}`;
+    if (title) return `title:${title.slice(0, 120)}`;
+    return `id:${String(d.id || "")}`;
+  }
+
   private computeGroupOverlap(): GroupOverlapMetrics {
-    const getDocKeys = (d: BibliometricDocument) => {
-      const doi = (d.doi || d.DOI || "").toLowerCase().trim();
-      const title = (d.title || d.TI || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 60);
-      return doi ? `doi:${doi}` : title ? `title:${title}` : `id:${d.id}`;
-    };
-    const keysA = new Set(this.docsA.map(getDocKeys));
-    const keysB = new Set(this.docsB.map(getDocKeys));
+    const keysA = new Set(this.docsA.map((d) => this.getCanonicalDocKey(d)));
+    const keysB = new Set(this.docsB.map((d) => this.getCanonicalDocKey(d)));
     let shared = 0;
     for (const k of keysA) {
       if (keysB.has(k)) shared++;
@@ -403,22 +579,28 @@ export class BibliumBenchmarkingEngine {
       unionDocsCount: union,
       jaccardOverlapPct: jaccardPct,
       methodologicalNote: isOverlapping
-        ? `Overlapping cover detected (${shared} shared records, Jaccard = ${jaccardPct}%). Per Umek (2026), overlapping groups violate column independence in asymptotic Chi-square tests; interpret standardized residuals descriptively and rely on permutation p-values.`
-        : "Disjoint partition verified (0 overlapping records). Standard asymptotic Chi-square and Pearson standardized residuals satisfy independence assumptions (Umek, 2026).",
+        ? `Overlapping datasets detected (${shared} shared records, Jaccard = ${jaccardPct}%). Independent-sample tests are Not estimable because records violate independence; use disjoint subsets for valid hypothesis testing.`
+        : "Disjoint partition verified (0 overlapping records). Standard independent-sample tests satisfy independence assumptions.",
     };
   }
 
   // 2. Compute Non-Parametric, Parametric & Resampling Statistical Tests
   private computeStatisticalTests(): StatisticalComparison {
-    const citesA = this.docsA.map((d) => Number(d.citations) || 0);
-    const citesB = this.docsB.map((d) => Number(d.citations) || 0);
-    const nA = Math.max(1, citesA.length);
-    const nB = Math.max(1, citesB.length);
+    const overlap = this.computeGroupOverlap();
+    const isDep = overlap.isOverlapping;
+
+    // Strictly separate missing/invalid citations from genuine zeroes
+    const citesA = this.docsA.map((d) => parseValidCitations(d.citations)).filter((v): v is number => v !== null);
+    const citesB = this.docsB.map((d) => parseValidCitations(d.citations)).filter((v): v is number => v !== null);
+    const nA = citesA.length;
+    const nB = citesB.length;
+    const safeNA = Math.max(1, nA);
+    const safeNB = Math.max(1, nB);
 
     const distA = this.computeDistribution(citesA);
     const distB = this.computeDistribution(citesB);
 
-    // --- 1. Mann-Whitney U Test (Wilcoxon Rank-Sum with Midranks & Tie Correction) ---
+    // --- 1. Mann-Whitney U Test (Consistent A vs B Direction + Tie Correction) ---
     const combined: Array<{ val: number; group: "A" | "B" }> = [
       ...citesA.map((v) => ({ val: v, group: "A" as const })),
       ...citesB.map((v) => ({ val: v, group: "B" as const })),
@@ -429,13 +611,9 @@ export class BibliumBenchmarkingEngine {
     let idxRank = 0;
     while (idxRank < combined.length) {
       let endIdx = idxRank;
-      while (endIdx + 1 < combined.length && combined[endIdx + 1].val === combined[idxRank].val) {
-        endIdx++;
-      }
+      while (endIdx + 1 < combined.length && combined[endIdx + 1].val === combined[idxRank].val) endIdx++;
       const tieCount = endIdx - idxRank + 1;
-      if (tieCount > 1) {
-        tieCorrectionSum += Math.pow(tieCount, 3) - tieCount;
-      }
+      if (tieCount > 1) tieCorrectionSum += Math.pow(tieCount, 3) - tieCount;
       const midRank = (idxRank + 1 + (endIdx + 1)) / 2;
       for (let k = idxRank; k <= endIdx; k++) {
         if (combined[k].group === "A") rankSumA += midRank;
@@ -446,259 +624,240 @@ export class BibliumBenchmarkingEngine {
     const uA = Math.max(0, rankSumA - (nA * (nA + 1)) / 2);
     const uB = Math.max(0, nA * nB - uA);
     const uStat = Math.min(uA, uB);
-
-    const N_total = nA + nB;
+    const nTotal = nA + nB;
     const meanU = (nA * nB) / 2;
-    const tieFactor = N_total > 1 ? tieCorrectionSum / (N_total * (N_total - 1)) : 0;
-    const sigmaU = Math.sqrt(Math.max(1e-6, (nA * nB * (N_total + 1 - tieFactor)) / 12)) || 1;
-    const zScore = Number(((uStat - meanU) / sigmaU).toFixed(3));
+    const tieFactor = nTotal > 1 ? tieCorrectionSum / (nTotal * (nTotal - 1)) : 0;
+    const varU = (nA * nB * Math.max(0, nTotal + 1 - tieFactor)) / 12;
+    const sigmaU = varU > 0 ? Math.sqrt(varU) : 0;
+    const zScore = !isDep && sigmaU > 0 ? Number(((uA - meanU) / sigmaU).toFixed(3)) : 0;
+    const pValU = !isDep && nA > 0 && nB > 0 && sigmaU > 0
+      ? Number(Math.min(1, Math.max(0, 2 * (1 - standardNormalCdf(Math.abs(zScore))))).toFixed(4))
+      : 1;
 
-    // Approximate two-tailed p-value from standard normal
-    const absZ = Math.abs(zScore);
-    const tZ = 1.0 / (1.0 + 0.2316419 * absZ);
-    const polyZ = tZ * (0.31938153 + tZ * (-0.356563782 + tZ * (1.781477937 + tZ * (-1.821255978 + tZ * 1.330274429))));
-    const normalCdf = 1.0 - (1.0 / Math.sqrt(2 * Math.PI)) * Math.exp(-0.5 * absZ * absZ) * polyZ;
-    const pValU = Number(Math.max(0.0001, 2 * (1.0 - normalCdf)).toFixed(4));
-
-    // Cliff's Delta: d = (2 * uA) / (nA * nB) - 1
-    const cliffsDelta = Number(((2 * uA) / (nA * nB) - 1).toFixed(3));
+    // Consistent direction: positive Cliff's delta & rank-biserial mean Group A > Group B
+    const cliffsDelta = nA > 0 && nB > 0 ? Number(((2 * uA) / (nA * nB) - 1).toFixed(3)) : 0;
+    const rankBiserial = cliffsDelta;
     let effectSize: "Negligible" | "Small" | "Medium" | "Large" = "Negligible";
     const absDelta = Math.abs(cliffsDelta);
     if (absDelta >= 0.474) effectSize = "Large";
     else if (absDelta >= 0.33) effectSize = "Medium";
     else if (absDelta >= 0.147) effectSize = "Small";
 
-    // Rank-biserial correlation
-    const rankBiserial = Number((1 - (2 * uStat) / (nA * nB)).toFixed(3));
-
-    // --- 2. Two-Sample Kolmogorov-Smirnov Test (K-S) & ECDF Curve ---
+    // --- 2. Two-Sample Kolmogorov-Smirnov Test (Discrete-Ties Noted) ---
     const allValues = Array.from(new Set([...citesA, ...citesB])).sort((a, b) => a - b);
     let maxD = 0;
     let maxDVal = 0;
     const ecdfPoints: EcdfPoint[] = [];
-
-    // Sample up to 50 representative threshold points for clean plotting
     const stepInterval = Math.max(1, Math.floor(allValues.length / 50));
     for (let i = 0; i < allValues.length; i++) {
       const val = allValues[i];
-      const cdfA = Number((citesA.filter((v) => v <= val).length / nA).toFixed(3));
-      const cdfB = Number((citesB.filter((v) => v <= val).length / nB).toFixed(3));
+      const cdfA = Number((citesA.filter((v) => v <= val).length / safeNA).toFixed(3));
+      const cdfB = Number((citesB.filter((v) => v <= val).length / safeNB).toFixed(3));
       const diff = Number(Math.abs(cdfA - cdfB).toFixed(3));
       if (diff > maxD) {
         maxD = diff;
         maxDVal = val;
       }
       if (i % stepInterval === 0 || i === allValues.length - 1) {
-        ecdfPoints.push({
-          value: val,
-          cdfA,
-          cdfB,
-          difference: diff,
-          isMaxD: false,
-        });
+        ecdfPoints.push({ value: val, cdfA, cdfB, difference: diff, isMaxD: false });
       }
     }
-
-    // Mark point closest to maxD
-    ecdfPoints.forEach((pt) => {
-      if (pt.value === maxDVal) pt.isMaxD = true;
-    });
+    ecdfPoints.forEach((pt) => { if (pt.value === maxDVal) pt.isMaxD = true; });
 
     const dStat = Number(maxD.toFixed(3));
-    const ksCrit = Number((1.36 * Math.sqrt((nA + nB) / (nA * nB))).toFixed(3));
-    const ksSignificant = dStat > ksCrit;
-
-    // Asymptotic K-S p-value approximation
-    const nEff = (nA * nB) / (nA + nB);
-    const lambdaKS = (Math.sqrt(nEff) + 0.12 + 0.11 / Math.sqrt(nEff)) * dStat;
+    const ksCrit = nA > 0 && nB > 0 ? Number((1.36 * Math.sqrt((nA + nB) / (nA * nB))).toFixed(3)) : 1;
+    const nEff = nA > 0 && nB > 0 ? (nA * nB) / (nA + nB) : 0;
+    const lambdaKS = nEff > 0 ? (Math.sqrt(nEff) + 0.12 + 0.11 / Math.sqrt(nEff)) * dStat : 0;
     let ksPVal = 1.0;
-    if (lambdaKS > 0) {
+    if (!isDep && lambdaKS > 0) {
       let sumKS = 0;
       for (let k = 1; k <= 5; k++) {
         sumKS += Math.pow(-1, k - 1) * Math.exp(-2 * k * k * lambdaKS * lambdaKS);
       }
-      ksPVal = Math.min(1, Math.max(0.0001, Number((2 * sumKS).toFixed(4))));
+      ksPVal = Math.min(1, Math.max(0, Number((2 * sumKS).toFixed(4))));
     }
+    const ksSignificant = !isDep && nA > 0 && nB > 0 && ksPVal < 0.05;
 
-    // --- 3. Welch's Two-Sample t-Test (Unequal Variances) ---
+    // --- 3. Welch's Two-Sample t-Test (Exact Incomplete Beta p-value & CI) ---
     const meanDiff = Number((distA.mean - distB.mean).toFixed(2));
-    const seA = Math.pow(distA.stdDev, 2) / nA;
-    const seB = Math.pow(distB.stdDev, 2) / nB;
-    const seDiff = Math.sqrt(seA + seB) || 0.001;
-    const tStat = Number((meanDiff / seDiff).toFixed(3));
+    const varA = nA > 1 ? distA.variance : 0;
+    const varB = nB > 1 ? distB.variance : 0;
+    const seA = nA > 0 ? varA / nA : 0;
+    const seB = nB > 0 ? varB / nB : 0;
+    const seDiff = Math.sqrt(seA + seB);
+    const tStat = !isDep && seDiff > 0 ? Number((meanDiff / seDiff).toFixed(3)) : 0;
 
-    // Welch–Satterthwaite degrees of freedom
     const numDf = Math.pow(seA + seB, 2);
     const denDf = (nA > 1 ? Math.pow(seA, 2) / (nA - 1) : 0) + (nB > 1 ? Math.pow(seB, 2) / (nB - 1) : 0);
-    const dfWelch = Math.max(1, Math.round(denDf > 0 ? numDf / denDf : 1));
+    const dfWelch = denDf > 0 ? Math.max(1, Math.round(numDf / denDf)) : Math.max(1, nA + nB - 2);
+    const pValT = !isDep && nA > 1 && nB > 1 && seDiff > 0
+      ? Number(studentTTwoTailedP(Math.abs(tStat), dfWelch).toFixed(4))
+      : 1;
 
-    // Approximate p-value for Student t with dfWelch
-    const absT = Math.abs(tStat);
-    const wT = absT * (1 - 1 / (4 * dfWelch)) / Math.sqrt(1 + (absT * absT) / (2 * dfWelch));
-    const tNormal = 1.0 / (1.0 + 0.2316419 * wT);
-    const polyT = tNormal * (0.31938153 + tNormal * (-0.356563782 + tNormal * (1.781477937 + tNormal * (-1.821255978 + tNormal * 1.330274429))));
-    const pValT = Number(Math.max(0.0001, 2 * (1.0 - (1.0 - (1.0 / Math.sqrt(2 * Math.PI)) * Math.exp(-0.5 * wT * wT) * polyT))).toFixed(4));
-
-    // Cohen's d: (meanA - meanB) / s_pooled
-    const pooledStd = Math.sqrt(((nA - 1) * distA.variance + (nB - 1) * distB.variance) / Math.max(1, nA + nB - 2)) || 1;
-    const cohensD = Number((meanDiff / pooledStd).toFixed(3));
+    const pooledVar = nA + nB > 2 ? ((nA - 1) * varA + (nB - 1) * varB) / (nA + nB - 2) : 0;
+    const pooledStd = Math.sqrt(Math.max(0, pooledVar));
+    const cohensD = pooledStd > 0 ? Number((meanDiff / pooledStd).toFixed(3)) : 0;
     let tEffectSize: "Negligible" | "Small" | "Medium" | "Large" = "Negligible";
     const absD = Math.abs(cohensD);
     if (absD >= 0.8) tEffectSize = "Large";
     else if (absD >= 0.5) tEffectSize = "Medium";
     else if (absD >= 0.2) tEffectSize = "Small";
 
-    // 95% Confidence Interval for mean difference
-    const tCritApprox = 1.96 + 2.37 / dfWelch;
-    const ciLow = Number((meanDiff - tCritApprox * seDiff).toFixed(2));
-    const ciHigh = Number((meanDiff + tCritApprox * seDiff).toFixed(2));
+    const tCrit95 = studentTCritical95(dfWelch);
+    const ciLow = Number((meanDiff - tCrit95 * seDiff).toFixed(2));
+    const ciHigh = Number((meanDiff + tCrit95 * seDiff).toFixed(2));
 
-    // --- 4. Monte Carlo Permutation & Bootstrap Resampling (1,000 resamples) ---
-    const allCitesCombined = [...citesA, ...citesB];
-    const nCombined = allCitesCombined.length;
-    let permGreaterCount = 0;
+    // --- 4. Monte Carlo Permutation WITHOUT Replacement + (extremeCount + 1) / (B + 1) ---
     const permReps = 1000;
-    const bootstrapDiffs: number[] = [];
+    const rng = createSeededRng(42);
+    let permPVal = 1;
+    let permSignificant = false;
+    let bootCiLow = ciLow;
+    let bootCiHigh = ciHigh;
+    let permNoteEn = "";
+    let permNoteFa = "";
 
-    // Deterministic pseudo-random seed generator for reproducible resampling
-    let seed = 42;
-    const pseudoRandom = () => {
-      seed = (seed * 9301 + 49297) % 233280;
-      return seed / 233280;
-    };
+    const keysA = new Set(this.docsA.map((d) => this.getCanonicalDocKey(d)));
+    const keysB = new Set(this.docsB.map((d) => this.getCanonicalDocKey(d)));
+    const disjointA = isDep
+      ? this.docsA.filter((d) => !keysB.has(this.getCanonicalDocKey(d))).map((d) => parseValidCitations(d.citations)).filter((v): v is number => v !== null)
+      : citesA;
+    const disjointB = isDep
+      ? this.docsB.filter((d) => !keysA.has(this.getCanonicalDocKey(d))).map((d) => parseValidCitations(d.citations)).filter((v): v is number => v !== null)
+      : citesB;
 
-    for (let r = 0; r < permReps; r++) {
-      // 1. Shuffling for permutation
-      let sumPermA = 0;
-      for (let i = 0; i < nA; i++) {
-        const randIdx = Math.floor(pseudoRandom() * nCombined);
-        sumPermA += allCitesCombined[randIdx] || 0;
-      }
-      const meanPermA = sumPermA / nA;
-      const meanPermB = (distA.mean * nA + distB.mean * nB - sumPermA) / nB;
-      if (Math.abs(meanPermA - meanPermB) >= Math.abs(meanDiff)) {
-        permGreaterCount++;
+    if (disjointA.length >= 2 && disjointB.length >= 2) {
+      const pNA = disjointA.length;
+      const pNB = disjointB.length;
+      const obsDiffPerm = disjointA.reduce((a, b) => a + b, 0) / pNA - disjointB.reduce((a, b) => a + b, 0) / pNB;
+      const pool = [...disjointA, ...disjointB];
+      const totalPool = pool.length;
+      let extremeCount = 0;
+      const bootDiffs: number[] = [];
+
+      for (let r = 0; r < permReps; r++) {
+        // Proper Fisher-Yates permutation WITHOUT replacement
+        for (let i = totalPool - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1));
+          const tmp = pool[i];
+          pool[i] = pool[j];
+          pool[j] = tmp;
+        }
+        let sumA = 0;
+        let sumB = 0;
+        for (let i = 0; i < pNA; i++) sumA += pool[i];
+        for (let i = pNA; i < totalPool; i++) sumB += pool[i];
+        const permDiff = sumA / pNA - sumB / pNB;
+        if (Math.abs(permDiff) >= Math.abs(obsDiffPerm) - 1e-12) extremeCount++;
+
+        // Bootstrap CI with replacement
+        let bSumA = 0, bSumB = 0;
+        for (let i = 0; i < pNA; i++) bSumA += disjointA[Math.floor(rng() * pNA)];
+        for (let i = 0; i < pNB; i++) bSumB += disjointB[Math.floor(rng() * pNB)];
+        bootDiffs.push(bSumA / pNA - bSumB / pNB);
       }
 
-      // 2. Bootstrap resample with replacement for CI
-      let sumBootA = 0;
-      for (let i = 0; i < nA; i++) {
-        sumBootA += citesA[Math.floor(pseudoRandom() * nA)] || 0;
-      }
-      let sumBootB = 0;
-      for (let i = 0; i < nB; i++) {
-        sumBootB += citesB[Math.floor(pseudoRandom() * nB)] || 0;
-      }
-      bootstrapDiffs.push(sumBootA / nA - sumBootB / nB);
+      permPVal = Number(((extremeCount + 1) / (permReps + 1)).toFixed(4));
+      permSignificant = permPVal < 0.05;
+      bootDiffs.sort((a, b) => a - b);
+      bootCiLow = Number((bootDiffs[Math.floor(permReps * 0.025)] ?? ciLow).toFixed(2));
+      bootCiHigh = Number((bootDiffs[Math.floor(permReps * 0.975)] ?? ciHigh).toFixed(2));
+      const scope = isDep ? `disjoint subsets (nA=${pNA}, nB=${pNB}; ${overlap.sharedDocsCount} shared excluded)` : `nA=${pNA}, nB=${pNB}`;
+      permNoteEn = permSignificant
+        ? `Permutation test without replacement (${permReps} shuffles, ${scope}) yields p = ${permPVal} (95% Bootstrap CI: [${bootCiLow}, ${bootCiHigh}]).`
+        : `Permutation test without replacement (${permReps} shuffles, ${scope}) shows no significant difference (p = ${permPVal}, 95% Bootstrap CI: [${bootCiLow}, ${bootCiHigh}]).`;
+      permNoteFa = permNoteEn;
+    } else {
+      permNoteEn = "Not estimable (insufficient non-overlapping observations in one or both groups).";
+      permNoteFa = permNoteEn;
     }
 
-    const permPVal = Number(Math.max(0.001, permGreaterCount / permReps).toFixed(4));
-    bootstrapDiffs.sort((a, b) => a - b);
-    const bootCiLow = Number((bootstrapDiffs[Math.floor(permReps * 0.025)] || ciLow).toFixed(2));
-    const bootCiHigh = Number((bootstrapDiffs[Math.floor(permReps * 0.975)] || ciHigh).toFixed(2));
-
-    // --- 5. Chi-Square Contingency Tables ---
-    // Helper function for 2x2 contingency analysis
+    // --- 5. Contingency Tables (Fisher's Exact when min expected < 5, else Yates Chi-Square) ---
     const analyzeContingency2x2 = (
-      name: string,
-      r1: string,
-      r2: string,
-      c1: string,
-      c2: string,
-      a11: number,
-      a12: number,
-      a21: number,
-      a22: number
+      name: string, r1: string, r2: string, c1: string, c2: string,
+      a11: number, a12: number, a21: number, a22: number
     ): Contingency2x2 => {
-      const row1Total = a11 + a12;
-      const row2Total = a21 + a22;
-      const col1Total = a11 + a21;
-      const col2Total = a12 + a22;
-      const total = row1Total + row2Total;
+      const r1T = a11 + a12;
+      const r2T = a21 + a22;
+      const c1T = a11 + a21;
+      const c2T = a12 + a22;
+      const total = r1T + r2T;
 
-      const exp11 = (row1Total * col1Total) / (total || 1);
-      const exp12 = (row1Total * col2Total) / (total || 1);
-      const exp21 = (row2Total * col1Total) / (total || 1);
-      const exp22 = (row2Total * col2Total) / (total || 1);
+      const exp11 = total > 0 ? (r1T * c1T) / total : 0;
+      const exp12 = total > 0 ? (r1T * c2T) / total : 0;
+      const exp21 = total > 0 ? (r2T * c1T) / total : 0;
+      const exp22 = total > 0 ? (r2T * c2T) / total : 0;
+      const minExpected = Math.min(exp11, exp12, exp21, exp22);
 
-      const chi2 = Number((
-        Math.pow(a11 - exp11, 2) / (exp11 || 1) +
-        Math.pow(a12 - exp12, 2) / (exp12 || 1) +
-        Math.pow(a21 - exp21, 2) / (exp21 || 1) +
-        Math.pow(a22 - exp22, 2) / (exp22 || 1)
-      ).toFixed(3));
+      const chi2 = total > 0 ? Number((
+        (exp11 > 0 ? Math.pow(a11 - exp11, 2) / exp11 : 0) +
+        (exp12 > 0 ? Math.pow(a12 - exp12, 2) / exp12 : 0) +
+        (exp21 > 0 ? Math.pow(a21 - exp21, 2) / exp21 : 0) +
+        (exp22 > 0 ? Math.pow(a22 - exp22, 2) / exp22 : 0)
+      ).toFixed(3)) : 0;
 
-      // Yates continuity-corrected chi-square
-      const chi2Yates = Number((
-        Math.pow(Math.max(0, Math.abs(a11 - exp11) - 0.5), 2) / (exp11 || 1) +
-        Math.pow(Math.max(0, Math.abs(a12 - exp12) - 0.5), 2) / (exp12 || 1) +
-        Math.pow(Math.max(0, Math.abs(a21 - exp21) - 0.5), 2) / (exp21 || 1) +
-        Math.pow(Math.max(0, Math.abs(a22 - exp22) - 0.5), 2) / (exp22 || 1)
-      ).toFixed(3));
+      const chi2Yates = total > 0 ? Number((
+        (exp11 > 0 ? Math.pow(Math.max(0, Math.abs(a11 - exp11) - 0.5), 2) / exp11 : 0) +
+        (exp12 > 0 ? Math.pow(Math.max(0, Math.abs(a12 - exp12) - 0.5), 2) / exp12 : 0) +
+        (exp21 > 0 ? Math.pow(Math.max(0, Math.abs(a21 - exp21) - 0.5), 2) / exp21 : 0) +
+        (exp22 > 0 ? Math.pow(Math.max(0, Math.abs(a22 - exp22) - 0.5), 2) / exp22 : 0)
+      ).toFixed(3)) : 0;
 
-      // For df=1, p-value from chi2
-      const zFromChi = Math.sqrt(chi2);
-      const tChi = 1.0 / (1.0 + 0.2316419 * zFromChi);
-      const polyChi = tChi * (0.31938153 + tChi * (-0.356563782 + tChi * (1.781477937 + tChi * (-1.821255978 + tChi * 1.330274429))));
-      const pVal = Number(Math.max(0.0001, 2 * (1.0 - (1.0 - (1.0 / Math.sqrt(2 * Math.PI)) * Math.exp(-0.5 * chi2) * polyChi))).toFixed(4));
+      const useFisher = minExpected < 5;
+      const pVal = isDep || total === 0
+        ? 1
+        : useFisher
+          ? Number(fisherExactTwoTailed(a11, a12, a21, a22).toFixed(4))
+          : Number(Math.min(1, Math.max(0, 2 * (1 - standardNormalCdf(Math.sqrt(chi2Yates))))).toFixed(4));
 
-      const significant = chi2 > 3.841; // alpha=0.05
-      const oddsA = a11 / Math.max(1, a12);
-      const oddsB = a21 / Math.max(1, a22);
-      const oddsRatio = Number((oddsA / Math.max(0.01, oddsB)).toFixed(2));
+      const significant = !isDep && total > 0 && pVal < 0.05;
 
-      // 95% Confidence interval for Odds Ratio: exp(ln(OR) +/- 1.96 * sqrt(1/a + 1/b + 1/c + 1/d))
-      const seLnOr = Math.sqrt(1 / Math.max(1, a11) + 1 / Math.max(1, a12) + 1 / Math.max(1, a21) + 1 / Math.max(1, a22));
-      const lnOr = Math.log(Math.max(0.01, oddsRatio));
+      // Haldane-Anscombe correction (+0.5) when any cell is 0
+      const hasZero = a11 === 0 || a12 === 0 || a21 === 0 || a22 === 0;
+      const oa11 = a11 + (hasZero ? 0.5 : 0);
+      const oa12 = a12 + (hasZero ? 0.5 : 0);
+      const oa21 = a21 + (hasZero ? 0.5 : 0);
+      const oa22 = a22 + (hasZero ? 0.5 : 0);
+      const oddsRatio = Number(((oa11 * oa22) / (oa12 * oa21)).toFixed(2));
+      const seLnOr = Math.sqrt(1 / oa11 + 1 / oa12 + 1 / oa21 + 1 / oa22);
+      const lnOr = Math.log(oddsRatio);
       const orCiLow = Number(Math.exp(lnOr - 1.96 * seLnOr).toFixed(2));
       const orCiHigh = Number(Math.exp(lnOr + 1.96 * seLnOr).toFixed(2));
 
+      const methodLabel = useFisher ? "Fisher's exact test (min expected < 5)" : "Yates-corrected Chi-square";
+      const interpretation = isDep
+        ? "Not estimable (overlapping/dependent groups violate independence assumptions)."
+        : significant
+          ? `${methodLabel} indicates significant association (p = ${pVal}, OR = ${oddsRatio} [95% CI: ${orCiLow}?${orCiHigh}]).`
+          : `${methodLabel} shows no statistically significant association (p = ${pVal}, OR = ${oddsRatio} [95% CI: ${orCiLow}?${orCiHigh}]).`;
+
       return {
         name,
-        table: {
-          row1Label: r1,
-          row2Label: r2,
-          col1Label: c1,
-          col2Label: c2,
-          a11,
-          a12,
-          a21,
-          a22,
-        },
+        table: { row1Label: r1, row2Label: r2, col1Label: c1, col2Label: c2, a11, a12, a21, a22 },
         chi2,
         chi2Yates,
         pValue: pVal,
         significant,
         oddsRatio,
         oddsRatioCi95: [orCiLow, orCiHigh],
-        interpretation: significant
-          ? `Statistically significant association detected (χ² = ${chi2}, p = ${pVal}, Odds Ratio = ${oddsRatio} [95% CI: ${orCiLow}–${orCiHigh}]).`
-          : `No statistically significant association observed (χ² = ${chi2}, p = ${pVal}).`,
+        interpretation,
       };
     };
 
-    // 5a. Collaboration Contingency (MCP vs SCP)
     const mcpA = this.docsA.filter((d) => this.isMultiCountryDoc(d)).length;
-    const scpA = nA - mcpA;
+    const scpA = this.docsA.length - mcpA;
     const mcpB = this.docsB.filter((d) => this.isMultiCountryDoc(d)).length;
-    const scpB = nB - mcpB;
+    const scpB = this.docsB.length - mcpB;
 
     const chiCollab = analyzeContingency2x2(
       "International Collaboration (MCP vs SCP)",
-      this.nameA,
-      this.nameB,
-      "Multi-Country (MCP)",
-      "Single-Country (SCP)",
-      mcpA,
-      scpA,
-      mcpB,
-      scpB
+      this.nameA, this.nameB, "Multi-Country (MCP)", "Single-Country (SCP)",
+      mcpA, scpA, mcpB, scpB
     );
 
-    // 5b. Elite High-Impact Representation (Top 10% highly cited papers in combined corpus)
-    const combinedSorted = [...allCitesCombined].sort((a, b) => b - a);
-    const eliteCutoffIdx = Math.max(0, Math.floor(combinedSorted.length * 0.1) - 1);
-    const eliteCutoff = combinedSorted[eliteCutoffIdx] || 100;
+    const combinedSorted = [...citesA, ...citesB].sort((a, b) => b - a);
+    const eliteCutoffIdx = Math.max(0, Math.ceil(combinedSorted.length * 0.1) - 1);
+    const eliteCutoff = combinedSorted.length > 0 ? (combinedSorted[eliteCutoffIdx] ?? 0) : 0;
 
     const eliteA = citesA.filter((c) => c >= eliteCutoff).length;
     const standardA = nA - eliteA;
@@ -706,16 +865,30 @@ export class BibliumBenchmarkingEngine {
     const standardB = nB - eliteB;
 
     const chiElite = analyzeContingency2x2(
-      "Elite Paper Representation (Top 10% Combined Citations)",
-      this.nameA,
-      this.nameB,
-      `Top 10% (≥${eliteCutoff} cites)`,
-      `Standard (<${eliteCutoff} cites)`,
-      eliteA,
-      standardA,
-      eliteB,
-      standardB
+      "High-Citation Representation (Top 10% Combined Valid Citations)",
+      this.nameA, this.nameB, `Top 10% (?${eliteCutoff} cites)`, `Below cutoff (<${eliteCutoff} cites)`,
+      eliteA, standardA, eliteB, standardB
     );
+
+    const mwSig = !isDep && nA > 0 && nB > 0 && pValU < 0.05;
+    const mwInterp = isDep
+      ? "Not estimable (overlapping/dependent groups violate Mann?Whitney independence)."
+      : mwSig
+        ? `Statistically significant difference in citation distributions (nA=${nA}, nB=${nB}, z = ${zScore}, p = ${pValU}, Cliff's ? = ${cliffsDelta} [${effectSize}]).`
+        : `No statistically significant difference in citation distributions (nA=${nA}, nB=${nB}, z = ${zScore}, p = ${pValU}, Cliff's ? = ${cliffsDelta}).`;
+
+    const ksInterp = isDep
+      ? "Not estimable (overlapping/dependent groups violate K-S independence)."
+      : ksSignificant
+        ? `K-S test (approximate for discrete/tied citation counts) indicates distinct cumulative distributions (D = ${dStat}, p = ${ksPVal}, max divergence at ${maxDVal} cites).`
+        : `K-S test (approximate for discrete/tied citation counts) shows no significant divergence (D = ${dStat}, p = ${ksPVal}).`;
+
+    const welchSig = !isDep && nA > 1 && nB > 1 && pValT < 0.05;
+    const welchInterp = isDep
+      ? "Not estimable (overlapping/dependent groups violate Welch t-test independence)."
+      : welchSig
+        ? `Welch's t-test confirms difference in mean citations (t(${dfWelch}) = ${tStat}, p = ${pValT}, 95% CI: [${ciLow}, ${ciHigh}], Cohen's d = ${cohensD} [${tEffectSize}]).`
+        : `Welch's t-test shows no statistically significant difference in mean citations (t(${dfWelch}) = ${tStat}, p = ${pValT}, 95% CI: [${ciLow}, ${ciHigh}]).`;
 
     return {
       mannWhitneyU: {
@@ -724,16 +897,12 @@ export class BibliumBenchmarkingEngine {
         uB: Math.round(uB),
         zScore,
         pValue: pValU,
-        significant: pValU < 0.05,
+        significant: mwSig,
         cliffsDelta,
         rankBiserial,
         effectSize,
-        interpretation: pValU < 0.05
-          ? `Statistically significant difference in citation distributions (p = ${pValU}, Cliff's δ = ${cliffsDelta} [${effectSize} effect size]).`
-          : `No statistically significant difference in citation distributions (p = ${pValU}, Cliff's δ = ${cliffsDelta}).`,
-        interpretationFa: pValU < 0.05
-          ? `Statistically significant difference in citation distributions confirmed (p = ${pValU}, Cliff's δ = ${cliffsDelta}, ${effectSize} effect).`
-          : `No statistically significant difference in citation distributions observed (p = ${pValU}). Null hypothesis not rejected.`,
+        interpretation: mwInterp,
+        interpretationFa: mwInterp,
       },
       kolmogorovSmirnov: {
         dStatistic: dStat,
@@ -741,41 +910,29 @@ export class BibliumBenchmarkingEngine {
         pValue: ksPVal,
         significant: ksSignificant,
         maxDLocation: maxDVal,
-        interpretation: ksSignificant
-          ? `K-S test indicates distinct cumulative citation distributions (D = ${dStat} > D_crit ${ksCrit}, p = ${ksPVal}), maximal divergence occurs at ${maxDVal} citations.`
-          : `K-S test shows cumulative citation curves follow statistically equivalent shapes (D = ${dStat} ≤ D_crit ${ksCrit}, p = ${ksPVal}).`,
-        interpretationFa: ksSignificant
-          ? `Kolmogorov-Smirnov test indicates empirical cumulative distribution functions (ECDF) diverge significantly (D = ${dStat}, max divergence at ${maxDVal} citations).`
-          : `Empirical cumulative distribution functions of citations are statistically equivalent (D = ${dStat}).`,
+        interpretation: ksInterp,
+        interpretationFa: ksInterp,
       },
       welchTTest: {
         tStatistic: tStat,
         degreesOfFreedom: dfWelch,
         pValue: pValT,
-        significant: pValT < 0.05,
+        significant: welchSig,
         meanDiff,
         meanDiffCi95: [ciLow, ciHigh],
         cohensD,
         effectSize: tEffectSize,
-        interpretation: pValT < 0.05
-          ? `Welch's t-test (unequal variances) confirms significant difference in mean citations (t(${dfWelch}) = ${tStat}, p = ${pValT}, Cohen's d = ${cohensD} [${tEffectSize}]).`
-          : `Welch's t-test reveals no significant difference in citation means (t(${dfWelch}) = ${tStat}, p = ${pValT}).`,
-        interpretationFa: pValT < 0.05
-          ? `Welch's t-test (unequal variances) confirms significant difference in citation means (t(${dfWelch}) = ${tStat}, p = ${pValT}, Cohen's d = ${cohensD}).`
-          : `Welch's t-test indicates no significant difference in citation means (p = ${pValT}).`,
+        interpretation: welchInterp,
+        interpretationFa: welchInterp,
       },
       permutationTest: {
         observedDiff: meanDiff,
         resamples: permReps,
         pValue: permPVal,
-        significant: permPVal < 0.05,
+        significant: permSignificant,
         bootstrapCi95: [bootCiLow, bootCiHigh],
-        interpretation: permPVal < 0.05
-          ? `Monte Carlo permutation test (1,000 resamples) rejects null hypothesis of exchangeability (p = ${permPVal}, 95% Bootstrap CI: [${bootCiLow}, ${bootCiHigh}]).`
-          : `Permutation test indicates observed difference could arise by chance (p = ${permPVal}).`,
-        interpretationFa: permPVal < 0.05
-          ? `Monte Carlo permutation test (1,000 resamples) rejects random difference in citations (p = ${permPVal}, 95% Bootstrap CI: [${bootCiLow}, ${bootCiHigh}]).`
-          : `Permutation test suggests observed difference could be attributed to chance (p = ${permPVal}).`,
+        interpretation: permNoteEn,
+        interpretationFa: permNoteFa,
       },
       chiSquareCollaboration: chiCollab,
       chiSquareElitePapers: chiElite,
@@ -877,7 +1034,7 @@ export class BibliumBenchmarkingEngine {
         keyword: k.keyword,
         freqA: k.freqA,
         freqB: k.freqB,
-        specificity: Number(Math.max(1.1, Math.exp(k.logOdds)).toFixed(2)),
+        specificity: Number(Math.exp(k.logOdds).toFixed(2)),
         pearsonResidual: k.resA,
       }));
 
@@ -890,7 +1047,7 @@ export class BibliumBenchmarkingEngine {
         keyword: k.keyword,
         freqA: k.freqA,
         freqB: k.freqB,
-        specificity: Number(Math.max(1.1, Math.exp(-k.logOdds)).toFixed(2)),
+        specificity: Number(Math.exp(-k.logOdds).toFixed(2)),
         pearsonResidual: k.resB,
       }));
 
@@ -945,7 +1102,7 @@ export class BibliumBenchmarkingEngine {
 
     return [
       {
-        dimension: "Citation Velocity",
+        dimension: "Mean Citations per Doc",
         scoreA: citesA,
         scoreB: citesB,
         metricLabelA: `${pA.meanCitations} cites/doc`,
@@ -973,7 +1130,7 @@ export class BibliumBenchmarkingEngine {
         metricLabelB: `${pB.cagr}% CAGR`,
       },
       {
-        dimension: "Co-authorship Density",
+        dimension: "Mean Authors per Paper",
         scoreA: collabA,
         scoreB: collabB,
         metricLabelA: `${pA.meanAuthorsPerPaper} authors/paper`,
@@ -998,17 +1155,21 @@ export class BibliumBenchmarkingEngine {
     const citesMapB: Record<number, number> = {};
 
     this.docsA.forEach((d) => {
-      const y = Number(d.year) || 2022;
+      const y = parseValidYear(d.year);
+      if (y === null) return;
       yearsSet.add(y);
       countA[y] = (countA[y] || 0) + 1;
-      citesMapA[y] = (citesMapA[y] || 0) + (Number(d.citations) || 0);
+      const c = parseValidCitations(d.citations);
+      if (c !== null) citesMapA[y] = (citesMapA[y] || 0) + c;
     });
 
     this.docsB.forEach((d) => {
-      const y = Number(d.year) || 2022;
+      const y = parseValidYear(d.year);
+      if (y === null) return;
       yearsSet.add(y);
       countB[y] = (countB[y] || 0) + 1;
-      citesMapB[y] = (citesMapB[y] || 0) + (Number(d.citations) || 0);
+      const c = parseValidCitations(d.citations);
+      if (c !== null) citesMapB[y] = (citesMapB[y] || 0) + c;
     });
 
     const sortedYears = Array.from(yearsSet).sort((a, b) => a - b);
@@ -1027,9 +1188,17 @@ export class BibliumBenchmarkingEngine {
     pB: CorpusProfile,
     stats: StatisticalComparison
   ): string {
-    const leadCitation = pA.meanCitations >= pB.meanCitations ? pA.name : pB.name;
-    const diffPct = Math.abs(Math.round(((pA.meanCitations - pB.meanCitations) / Math.max(0.1, pB.meanCitations)) * 100));
+    const overlap = this.computeGroupOverlap();
+    const higher = pA.meanCitations === pB.meanCitations
+      ? "Both corpora have equal mean citations per document"
+      : pA.meanCitations > pB.meanCitations
+        ? `**${pA.name}** has higher observed mean citations per document (${pA.meanCitations} vs ${pB.meanCitations})`
+        : `**${pB.name}** has higher observed mean citations per document (${pB.meanCitations} vs ${pA.meanCitations})`;
 
-    return `Comparative benchmarking of **${pA.name}** (N=${pA.totalDocs}) versus **${pB.name}** (N=${pB.totalDocs}) indicates that ${leadCitation} demonstrates a ${diffPct}% citation velocity advantage. ${stats.mannWhitneyU.interpretation} In terms of international collaboration, ${pA.name} displays an MCP ratio of ${pA.mcpRatio}% compared to ${pB.mcpRatio}% in ${pB.name} (${stats.chiSquareCollaboration.interpretation}). Core publishing venues follow distinct Bradford scattering curves (k=${pA.bradfordK} vs k=${pB.bradfordK}), reflecting distinct disciplinary diffusion dynamics.`;
+    const overlapNote = overlap.isOverlapping
+      ? ` Note: ${overlap.sharedDocsCount} overlapping records were detected (Jaccard = ${overlap.jaccardOverlapPct}%); independent-sample significance tests are therefore Not estimable.`
+      : "";
+
+    return `Descriptive comparison of **${pA.name}** (N=${pA.totalDocs}) versus **${pB.name}** (N=${pB.totalDocs}): ${higher}.${overlapNote} Distribution test (Mann?Whitney U): ${stats.mannWhitneyU.interpretation} International collaboration (MCP ratio): ${pA.mcpRatio}% vs ${pB.mcpRatio}% (${stats.chiSquareCollaboration.interpretation}). Bradford 3-zone multiplier: k=${pA.bradfordK} vs k=${pB.bradfordK}.`;
   }
 }
