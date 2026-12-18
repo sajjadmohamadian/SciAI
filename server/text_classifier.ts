@@ -36,14 +36,55 @@ class SeededRandom {
 // -------------------------------------------------------------
 // 1. Text Tokenizer & TF-IDF Vectorizer with N-Grams
 // -------------------------------------------------------------
+const EXTRA_CLASSIFIER_STOPWORDS = new Set([
+  "within", "among", "across", "without", "role", "however", "moreover", "therefore",
+  "furthermore", "finding", "findings", "conclusion", "provide", "provides", "provided",
+  "various", "several", "many", "much", "including", "include", "includes", "associated",
+  "related", "compared", "often", "still", "even", "their", "them", "they", "there",
+  "where", "when", "what", "whose", "being", "will", "would", "could", "should", "must",
+  "might", "author", "authors", "demonstrate", "suggest", "indicate", "explore",
+  "investigate", "examine", "evaluate", "assess", "develop", "introduce", "report",
+  "significant", "potential", "current", "recent", "existing", "approach", "method",
+  "study", "studies", "result", "results", "paper", "papers", "article", "articles"
+]);
+
+function lemmatizeClassifierToken(raw: string): string {
+  const t = raw.replace(/^[-']+|[-']+$/g, "").replace(/'s$/g, "");
+  if (t.length <= 3) return t;
+  if (t === "llms") return "llm";
+  if (t === "analyses") return "analysis";
+  if (t.endsWith("ies") && t.length > 4) return t.slice(0, -3) + "y";
+  if (
+    t.endsWith("s") &&
+    !t.endsWith("ss") &&
+    !t.endsWith("us") &&
+    !t.endsWith("is") &&
+    !t.endsWith("ics") &&
+    !t.endsWith("ous") &&
+    !t.endsWith("bias")
+  ) {
+    if (t.endsWith("ches") || t.endsWith("shes") || t.endsWith("xes") || t.endsWith("zes")) {
+      return t.slice(0, -2);
+    }
+    return t.slice(0, -1);
+  }
+  return t;
+}
+
 export function extractCleanTokens(text: string, includeBigrams: boolean = true): string[] {
   if (!text) return [];
   const cleanTokens = text
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, " ")
     .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length > 2 && !SCIENTIFIC_STOPWORDS.has(t) && !/^\d+$/.test(t));
+    .map((t) => lemmatizeClassifierToken(t.trim()))
+    .filter(
+      (t) =>
+        t.length > 2 &&
+        !SCIENTIFIC_STOPWORDS.has(t) &&
+        !EXTRA_CLASSIFIER_STOPWORDS.has(t) &&
+        !/^\d+$/.test(t)
+    );
 
   if (!includeBigrams || cleanTokens.length < 2) {
     return cleanTokens;
@@ -819,20 +860,32 @@ export function assignDocumentTargetLabels(
     const maxYear = Math.max(...years);
 
     if (maxYear - minYear >= 2) {
-      // Create 3 distinct historical periods
-      const span = maxYear - minYear;
-      const cut1 = minYear + Math.floor(span / 3);
-      const cut2 = minYear + Math.floor((2 * span) / 3);
+      // Create 3 balanced quantile-based historical periods so skewed corpora don't collapse to 1 class
+      const sortedYears = [...years].sort((a, b) => a - b);
+      const q1 = sortedYears[Math.floor(sortedYears.length / 3)] ?? minYear;
+      const q2 = sortedYears[Math.floor((2 * sortedYears.length) / 3)] ?? maxYear;
 
-      const p1Label = `Early Era (${minYear}-${cut1})`;
-      const p2Label = `Consolidation (${cut1 + 1}-${cut2})`;
-      const p3Label = `Frontier (${cut2 + 1}-${maxYear})`;
+      if (q1 < q2 && q2 < maxYear) {
+        const p1Label = `Early Era (${minYear}-${q1})`;
+        const p2Label = `Consolidation (${q1 + 1}-${q2})`;
+        const p3Label = `Frontier (${q2 + 1}-${maxYear})`;
+        const labels = years.map((y) => (y <= q1 ? 0 : y <= q2 ? 1 : 2));
+        return {
+          labels,
+          classNames: [p1Label, p2Label, p3Label],
+          targetDescription: `Balanced Quantile Publication Eras (${minYear} - ${maxYear})`,
+        };
+      }
 
-      const labels = years.map((y) => (y <= cut1 ? 0 : y <= cut2 ? 1 : 2));
+      // Fallback to 2 balanced periods if most papers cluster in 1-2 recent years
+      let splitYear = sortedYears[Math.floor(sortedYears.length / 2)] ?? maxYear - 1;
+      if (splitYear >= maxYear) splitYear = maxYear - 1;
+      if (splitYear < minYear) splitYear = minYear;
+      const labels = years.map((y) => (y <= splitYear ? 0 : 1));
       return {
         labels,
-        classNames: [p1Label, p2Label, p3Label],
-        targetDescription: `Temporal Publication Eras (${minYear} - ${maxYear})`,
+        classNames: [`Foundational (${minYear}-${splitYear})`, `Frontier (${splitYear + 1}-${maxYear})`],
+        targetDescription: `Balanced Temporal Split (${minYear} - ${maxYear})`,
       };
     } else {
       // 2 periods by median
@@ -978,7 +1031,7 @@ export function executeStatisticalTextClassification(
     linear_svm: {
       name: "Linear Support Vector Machine",
       family: "Max-Margin Hyperplane (Pegasos)",
-      summary: "Soft-margin hinge loss optimization with Pegasos subgradient descent and Platt calibration.",
+      summary: "Soft-margin hinge loss optimization with Pegasos subgradient descent and margin-softmax probability approximation.",
     },
   };
 
@@ -1072,10 +1125,38 @@ export function executeStatisticalTextClassification(
       }
     });
 
-    // Train on full dataset
+    // Compute out-of-fold CV class metrics & weighted F1 strictly from overallMatrix (no training-set leakage)
+    const oofClassMetrics: ClassEvaluationMetrics[] = [];
+    let oofTotalSupport = 0;
+    let oofWeightedF1Sum = 0;
+    for (let c = 0; c < numClasses; c++) {
+      const tp = overallMatrix[c][c];
+      let fn = 0;
+      let fp = 0;
+      for (let j = 0; j < numClasses; j++) {
+        if (j !== c) {
+          fn += overallMatrix[c][j];
+          fp += overallMatrix[j][c];
+        }
+      }
+      const support = tp + fn;
+      const prec = tp + fp > 0 ? tp / (tp + fp) : 0;
+      const rec = tp + fn > 0 ? tp / (tp + fn) : 0;
+      const f1 = prec + rec > 0 ? (2 * prec * rec) / (prec + rec) : 0;
+      oofClassMetrics.push({
+        className: classNames[c] || `Class ${c}`,
+        precision: Number((prec * 100).toFixed(2)),
+        recall: Number((rec * 100).toFixed(2)),
+        f1Score: Number((f1 * 100).toFixed(2)),
+        support,
+      });
+      oofTotalSupport += support;
+      oofWeightedF1Sum += f1 * support;
+    }
+    const oofWeightedF1 = oofTotalSupport > 0 ? Number(((oofWeightedF1Sum / oofTotalSupport) * 100).toFixed(2)) : 0;
+
+    // Fit global model on full dataset strictly for feature inspection & live inference playground
     globalModels[mType].fit(X, labels, numClasses);
-    const fullPreds = globalModels[mType].predict(X);
-    const fullMetrics = computeClassificationMetrics(labels, fullPreds, numClasses, classNames);
 
     benchmarks[mType] = {
       modelType: mType,
@@ -1086,23 +1167,26 @@ export function executeStatisticalTextClassification(
       stdAccuracy: stdAcc,
       meanMacroF1: meanF1,
       stdMacroF1: stdF1,
-      meanWeightedF1: fullMetrics.weightedF1,
+      meanWeightedF1: oofWeightedF1,
       meanPrecision: meanPrec,
       meanRecall: meanRec,
       trainingTimeMs: elapsed,
       folds: foldResults,
       overallConfusionMatrix: overallMatrix,
-      classMetrics: fullMetrics.classMetrics,
+      classMetrics: oofClassMetrics,
     };
   });
 
   // 6. Find Best Model by Mean Macro F1 / Accuracy
   let bestModel: StatisticalClassifierType = "logistic_regression";
   let maxScore = -1;
+  let bestTieAcc = -1;
   modelTypes.forEach((m) => {
-    const score = benchmarks[m].meanMacroF1 * 0.7 + benchmarks[m].meanAccuracy * 0.3;
-    if (score > maxScore) {
-      maxScore = score;
+    const f1 = benchmarks[m].meanMacroF1;
+    const acc = benchmarks[m].meanAccuracy;
+    if (f1 > maxScore || (f1 === maxScore && acc > bestTieAcc)) {
+      maxScore = f1;
+      bestTieAcc = acc;
       bestModel = m;
     }
   });
@@ -1140,15 +1224,26 @@ export function executeStatisticalTextClassification(
       const inPct = (inCount / nIn) * 100;
       const outPct = (outCount / nOut) * 100;
 
-      // Odds Ratio
-      const pIn = (inCount + 0.5) / (nIn + 1);
-      const pOut = (outCount + 0.5) / (nOut + 1);
+      // Rate-consistent Odds Ratio (invariant to class size imbalance)
+      const pIn = (inPct + 1) / 102;
+      const pOut = (outPct + 1) / 102;
       const oddsRatio = Number((((pIn / (1 - pIn))) / ((pOut / (1 - pOut)))).toFixed(2));
 
       // Model signals
       const lrW = lrWeights[cIdx] ? lrWeights[cIdx][fIdx] || 0 : 0;
       const rfVal = rfImp[fIdx] || 0;
-      const nbLLR = nbProbs[cIdx] ? nbProbs[cIdx][fIdx] - (nbProbs[(cIdx + 1) % numClasses]?.[fIdx] || -10) : 0;
+      let nbOtherAvg = -10;
+      if (numClasses > 1) {
+        let otherSum = 0;
+        let otherCnt = 0;
+        for (let oc = 0; oc < numClasses; oc++) {
+          if (oc === cIdx) continue;
+          otherSum += nbProbs[oc]?.[fIdx] ?? -10;
+          otherCnt += 1;
+        }
+        nbOtherAvg = otherCnt > 0 ? otherSum / otherCnt : -10;
+      }
+      const nbLLR = nbProbs[cIdx] ? nbProbs[cIdx][fIdx] - nbOtherAvg : 0;
       const svmW = svmWeights[cIdx] ? svmWeights[cIdx][fIdx] || 0 : 0;
 
       // Sample paper titles featuring this term

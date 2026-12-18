@@ -168,7 +168,7 @@ export function MachineLearningStudio({
   const [simAbstractWords, setSimAbstractWords] = useState(190);
   const [simKeywordCount] = useState(6);
   const [simIsInternational, setSimIsInternational] = useState(true);
-  const [simAuthorExp] = useState(4);
+  const [simAuthorExp, setSimAuthorExp] = useState(4);
   const [isSimulating, setIsSimulating] = useState(false);
   const [simError, setSimError] = useState<string | null>(null);
   const [simResult, setSimResult] = useState<{
@@ -209,6 +209,81 @@ export function MachineLearningStudio({
   );
 
   const kmeansRecords: ResultRecord[] = kmeansAnalysis?.result?.records || [];
+
+  const dynamicClusters = (() => {
+    const map = new Map<
+      number,
+      { id: number; fullName: string; shortName: string; terms: string; count: number }
+    >();
+    for (const r of kmeansRecords) {
+      const cid = Number(r.cluster_id || 1);
+      if (!map.has(cid)) {
+        const rawName = String(r.cluster_name || `Cluster ${cid}`);
+        const shortName = rawName.replace(/^Cluster\s*\d+\s*:\s*/i, "").trim() || rawName;
+        map.set(cid, {
+          id: cid,
+          fullName: rawName,
+          shortName,
+          terms: String(r.top_cluster_terms || ""),
+          count: 0,
+        });
+      }
+      map.get(cid)!.count += 1;
+    }
+    return Array.from(map.values()).sort((a, b) => a.id - b.id);
+  })();
+
+  const exportPcaAsJpg = () => {
+    const el = document.getElementById("ml-pca-scatter-svg");
+    if (!el) return;
+    const svgStr = new XMLSerializer().serializeToString(el);
+    const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1600;
+      canvas.height = 1200;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const a = document.createElement("a");
+        a.download = "sciai_pca_clusters.jpg";
+        a.href = canvas.toDataURL("image/jpeg", 0.95);
+        a.click();
+      }
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  };
+
+  const exportKMeansTable = (rowsToExport: ResultRecord[]) => {
+    const rows = rowsToExport.map((doc) => ({
+      Title: String(doc.title || ""),
+      Authors: String(doc.authors || ""),
+      Year: doc.year ?? "",
+      Citations: doc.citations ?? 0,
+      Cluster_ID: doc.cluster_id ?? "",
+      Cluster_Name: String(doc.cluster_name || ""),
+      Centroid_Terms: String(doc.top_cluster_terms || ""),
+      PCA_X: doc.pca_x ?? "",
+      PCA_Y: doc.pca_y ?? "",
+    }));
+    const headers = rows.length ? Object.keys(rows[0]) : ["Title", "Cluster_Name"];
+    const csv = [
+      headers.join(","),
+      ...rows.map((r) => headers.map((h) => `"${String((r as any)[h] ?? "").replace(/"/g, '""')}"`).join(",")),
+    ].join("\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "sciai_kmeans_pca_clusters.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   const ldaRecords: ResultRecord[] = ldaAnalysis?.result?.records || [];
 
   const ldaAutoTriggeredRef = useRef<string>("");
@@ -375,31 +450,35 @@ export function MachineLearningStudio({
             )}
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  onTriggerAnalysis(
-                    "ml.kmeans_clusters",
-                    "K-Means Clustering & PCA"
-                  )
-                }
-                icon={<RefreshCw className="h-3.5 w-3.5 text-ink-subtle" />}
-              >
-                Retrain K-Means
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() =>
-                  onTriggerAnalysis("ml.lda_topics", "LDA Topic Modeling")
-                }
-                icon={<Sparkles className="h-3.5 w-3.5" />}
-              >
-                Execute LDA Modeling
-              </Button>
+              {activeSubTab === "kmeans" && (
+                <Button
+                  type="button"
+                  variant={activeSubTab === "kmeans" ? "primary" : "secondary"}
+                  size="sm"
+                  onClick={() =>
+                    onTriggerAnalysis(
+                      "ml.kmeans_clusters",
+                      "K-Means Clustering & PCA"
+                    )
+                  }
+                  icon={<RefreshCw className="h-3.5 w-3.5" />}
+                >
+                  Retrain K-Means
+                </Button>
+              )}
+              {activeSubTab === "lda" && (
+                <Button
+                  type="button"
+                  variant={activeSubTab === "lda" ? "primary" : "secondary"}
+                  size="sm"
+                  onClick={() =>
+                    onTriggerAnalysis("ml.lda_topics", "LDA Topic Modeling")
+                  }
+                  icon={<Sparkles className="h-3.5 w-3.5" />}
+                >
+                  Execute LDA Modeling
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -465,15 +544,6 @@ export function MachineLearningStudio({
           >
             <BrainCircuit className="h-3.5 w-3.5" />
             <span>5. Text Classifiers (K-Fold)</span>
-            <span
-              className={`tabular-metrics rounded-full px-1.5 py-0.2 text-[9px] font-black ${
-                activeSubTab === "classifiers"
-                  ? "bg-white/20 text-white"
-                  : "border border-brand-200 bg-brand-50 text-brand-700"
-              }`}
-            >
-              [761]
-            </span>
           </button>
         </div>
       </div>
@@ -542,7 +612,7 @@ export function MachineLearningStudio({
                   >
                     All
                   </button>
-                  {[1, 2, 3, 4].map((c) => (
+                  {(dynamicClusters.length > 0 ? dynamicClusters.map((c) => c.id) : [1, 2, 3, 4]).map((c) => (
                     <button
                       type="button"
                       key={c}
@@ -555,17 +625,34 @@ export function MachineLearningStudio({
                     >
                       <span
                         className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: clusterColors[c]?.fill }}
+                        style={{ backgroundColor: clusterColors[c]?.fill || "#315C7C" }}
                       />
                       C{c}
                     </button>
                   ))}
+                  <div className="mx-1 h-4 w-px bg-border-default" />
+                  <button
+                    type="button"
+                    onClick={exportPcaAsJpg}
+                    className="cursor-pointer rounded-md border border-border-default bg-surface-canvas px-2 py-1 text-[11px] font-bold text-ink-primary transition-colors hover:bg-surface-subtle"
+                    title="Download 2D PCA Plot as JPG"
+                  >
+                    JPG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => exportKMeansTable(filteredKMeansDocs)}
+                    className="cursor-pointer rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-[11px] font-bold text-brand-700 transition-colors hover:bg-brand-100"
+                    title="Export PCA Clusters & Coordinates"
+                  >
+                    Excel
+                  </button>
                 </div>
               </div>
 
               {/* Scatter SVG Plot */}
               <div className="relative mt-4 flex h-96 w-full items-center justify-center overflow-hidden rounded-xl border border-border-subtle bg-surface-subtle">
-                <svg viewBox="-90 -90 180 180" className="h-full w-full">
+                <svg id="ml-pca-scatter-svg" xmlns="http://www.w3.org/2000/svg" viewBox="-90 -90 180 180" className="h-full w-full">
                   <line
                     x1="-90"
                     y1="0"
@@ -664,32 +751,42 @@ export function MachineLearningStudio({
                     );
                   })}
                 </svg>
-
-                {/* Legend Overlay */}
-                <div className="absolute bottom-3 left-3 rounded-lg border border-border-default bg-surface-canvas/95 px-3 py-2 text-[10px] shadow-card">
-                  <div className="mb-1 font-bold text-ink-primary">
-                    Clusters (K-Means++):
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-1.5 text-ink-secondary">
-                      <span className="h-2 w-2 rounded-full bg-[#315C7C]" /> C1:
-                      AI Diagnostics &amp; Vision
-                    </div>
-                    <div className="flex items-center gap-1.5 text-ink-secondary">
-                      <span className="h-2 w-2 rounded-full bg-[#0D9488]" /> C2:
-                      Genomic Graphs &amp; Omics
-                    </div>
-                    <div className="flex items-center gap-1.5 text-ink-secondary">
-                      <span className="h-2 w-2 rounded-full bg-[#6366F1]" /> C3:
-                      Clinical NLP &amp; Surveillance
-                    </div>
-                    <div className="flex items-center gap-1.5 text-ink-secondary">
-                      <span className="h-2 w-2 rounded-full bg-[#D97706]" /> C4:
-                      Bioethics &amp; Governance
-                    </div>
-                  </div>
-                </div>
               </div>
+
+              {/* Dynamic Cluster Legend (Extracted from Active Dataset) */}
+              {dynamicClusters.length > 0 && (
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {dynamicClusters.map((cl) => (
+                    <button
+                      key={cl.id}
+                      type="button"
+                      onClick={() =>
+                        setSelectedClusterFilter(
+                          selectedClusterFilter === cl.id ? "all" : cl.id
+                        )
+                      }
+                      className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition-colors ${
+                        selectedClusterFilter === cl.id
+                          ? "border-brand-400 bg-brand-50/70"
+                          : "border-border-subtle bg-surface-subtle/60 hover:bg-surface-subtle"
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 font-bold text-ink-primary">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: clusterColors[cl.id]?.fill || "#315C7C" }}
+                        />
+                        <span className="truncate">
+                          C{cl.id}: {cl.shortName}
+                        </span>
+                      </span>
+                      <span className="tabular-metrics shrink-0 rounded-full bg-surface-canvas px-1.5 py-0.5 text-[10px] font-bold text-ink-muted">
+                        {cl.count} docs
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </Card>
 
             {/* Selected Document & Cluster Inspector */}
@@ -763,6 +860,15 @@ export function MachineLearningStudio({
                         </div>
                       </div>
                     </div>
+
+                    <div>
+                      <div className="sciai-kicker text-[10px]!">Abstract</div>
+                      <div className="mt-1 max-h-36 overflow-y-auto rounded-xl border border-border-subtle bg-surface-subtle p-2.5 text-[11px] leading-relaxed text-ink-secondary">
+                        {String(selectedDoc.abstract || "").trim()
+                          ? String(selectedDoc.abstract)
+                          : "No abstract text stored for this record."}
+                      </div>
+                    </div>
                   </div>
                 ) : (
                   <div className="py-12 text-center text-xs text-ink-subtle">
@@ -774,42 +880,46 @@ export function MachineLearningStudio({
 
               {/* Cluster Overview Cards */}
               <Card padding="sm">
-                <div className="mb-2.5 text-xs font-bold text-ink-primary">
-                  Centroid Keyword Signatures
+                <div className="mb-2.5 flex items-center justify-between text-xs font-bold text-ink-primary">
+                  <span>Centroid Keyword Signatures</span>
+                  <span className="text-[10px] font-medium text-ink-muted">
+                    {dynamicClusters.length} active clusters
+                  </span>
                 </div>
                 <div className="space-y-2 text-xs">
-                  <div className="rounded-xl border border-brand-200 bg-brand-50/70 p-2.5">
-                    <div className="text-[11px] font-bold text-brand-800">
-                      Cluster 1: AI Diagnostics &amp; Vision
+                  {dynamicClusters.length > 0 ? (
+                    dynamicClusters.map((cl) => {
+                      const style = clusterColors[cl.id] || clusterColors[1];
+                      return (
+                        <button
+                          key={cl.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedClusterFilter(
+                              selectedClusterFilter === cl.id ? "all" : cl.id
+                            )
+                          }
+                          className={`w-full cursor-pointer rounded-xl border p-2.5 text-left transition-all hover:opacity-95 ${style?.bg || "bg-brand-50/70"} ${style?.border || "border-brand-200"}`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className={`text-[11px] font-bold ${style?.text || "text-brand-800"}`}>
+                              {cl.fullName}
+                            </div>
+                            <span className="tabular-metrics text-[10px] font-bold text-ink-muted">
+                              {cl.count} docs
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-ink-secondary">
+                            {cl.terms || "Terms extracted from active corpus"}
+                          </div>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <div className="rounded-xl border border-border-subtle bg-surface-subtle p-3 text-center text-[11px] text-ink-muted">
+                      Click Retrain K-Means to compute cluster keyword signatures.
                     </div>
-                    <div className="mt-0.5 text-[11px] text-brand-700">
-                      imaging, histopathology, contrastive, segmentation
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-status-success-border bg-status-success-bg/70 p-2.5">
-                    <div className="text-[11px] font-bold text-status-success-text">
-                      Cluster 2: Genomic Graphs &amp; Omics
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-ink-secondary">
-                      knowledge graph, drug discovery, embeddings, multi-omics
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-status-info-border bg-status-info-bg/70 p-2.5">
-                    <div className="text-[11px] font-bold text-status-info-text">
-                      Cluster 3: Clinical NLP &amp; Surveillance
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-ink-secondary">
-                      language models, clinical, evaluation, triage
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-status-warning-border bg-status-warning-bg/70 p-2.5">
-                    <div className="text-[11px] font-bold text-status-warning-text">
-                      Cluster 4: Bioethics &amp; Governance
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-ink-secondary">
-                      bioethics, regulation, healthcare policy, bias mitigation
-                    </div>
-                  </div>
+                  )}
                 </div>
               </Card>
             </div>
@@ -1147,6 +1257,27 @@ export function MachineLearningStudio({
                     }
                     className="mt-2 w-full cursor-pointer accent-brand-500"
                   />
+                </div>
+
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-ink-primary">
+                    <span>Lead Author Research Trajectory:</span>
+                    <span className="tabular-metrics text-brand-600">
+                      Tier {simAuthorExp} / 10
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={10}
+                    value={simAuthorExp}
+                    onChange={(e) => setSimAuthorExp(Number(e.target.value))}
+                    className="w-full cursor-pointer accent-brand-500"
+                  />
+                  <div className="mt-1 flex justify-between text-[10px] text-ink-subtle">
+                    <span>Early Career (1)</span>
+                    <span>Established Leader (10)</span>
+                  </div>
                 </div>
 
                 <div>

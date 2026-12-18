@@ -13,12 +13,50 @@ export {
 const SCIENTIFIC_STOPWORDS = new Set([
   "the", "and", "of", "in", "for", "with", "on", "a", "an", "by", "to", "at", "from",
   "as", "is", "are", "was", "were", "this", "that", "these", "those", "it", "its",
-  "or", "be", "we", "our", "using", "based", "study", "results", "proposed", "performance", "paper", "presents", "show",
-  "experimental", "new", "via", "through", "which", "into", "over", "between",
-  "also", "can", "have", "has", "been", "one", "two", "well", "all", "more", "such",
-  "both", "due", "high", "low", "first", "used", "different", "towards", "during",
-  "under", "while", "out", "then", "up", "than", "other", "some", "may", "about"
+  "or", "be", "we", "our", "using", "based", "study", "studies", "result", "results",
+  "proposed", "propose", "performance", "paper", "papers", "article", "articles",
+  "presents", "present", "presented", "show", "shows", "shown", "experimental", "new",
+  "via", "through", "which", "into", "over", "between", "within", "among", "across",
+  "without", "role", "however", "moreover", "therefore", "furthermore", "finding",
+  "findings", "conclusion", "provide", "provides", "provided", "various", "several",
+  "many", "much", "including", "include", "includes", "associated", "related", "compared",
+  "often", "still", "even", "their", "them", "they", "there", "where", "when", "what",
+  "whose", "being", "will", "would", "could", "should", "must", "might", "also", "can",
+  "have", "has", "had", "been", "one", "two", "three", "well", "all", "more", "most",
+  "such", "both", "due", "high", "low", "first", "second", "used", "use", "different",
+  "towards", "during", "under", "while", "out", "then", "up", "than", "other", "some",
+  "may", "about", "author", "authors", "demonstrate", "demonstrates", "demonstrated",
+  "suggest", "suggests", "suggested", "indicate", "indicates", "indicated", "explore",
+  "explores", "explored", "investigate", "investigates", "investigated", "examine",
+  "examines", "examined", "evaluate", "evaluates", "evaluated", "assess", "assesses",
+  "assessed", "develop", "develops", "developed", "introduce", "introduces", "introduced",
+  "report", "reports", "reported", "significant", "potential", "current", "recent",
+  "existing", "approach", "approaches", "method", "methods", "analysis", "research"
 ]);
+
+// Lightweight domain-safe lemmatizer to merge singular/plural variants (e.g. models->model, hallucinations->hallucination)
+function normalizeToken(raw: string): string {
+  let t = raw.replace(/^[-']+|[-']+$/g, "").replace(/'s$/g, "");
+  if (t.length <= 3) return t;
+  if (t === "llms") return "llm";
+  if (t === "analyses") return "analysis";
+  if (t.endsWith("ies") && t.length > 4) return t.slice(0, -3) + "y";
+  if (
+    t.endsWith("s") &&
+    !t.endsWith("ss") &&
+    !t.endsWith("us") &&
+    !t.endsWith("is") &&
+    !t.endsWith("ics") &&
+    !t.endsWith("ous") &&
+    !t.endsWith("bias")
+  ) {
+    if (t.endsWith("ches") || t.endsWith("shes") || t.endsWith("xes") || t.endsWith("zes")) {
+      return t.slice(0, -2);
+    }
+    return t.slice(0, -1);
+  }
+  return t;
+}
 
 // Helper to tokenize and clean text
 export function tokenizeText(text: string): string[] {
@@ -27,7 +65,7 @@ export function tokenizeText(text: string): string[] {
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, " ")
     .split(/\s+/)
-    .map((t) => t.trim())
+    .map((t) => normalizeToken(t.trim()))
     .filter((t) => t.length > 2 && !SCIENTIFIC_STOPWORDS.has(t) && !/^\d+$/.test(t));
 }
 
@@ -98,6 +136,17 @@ export class TfidfVectorizer {
 // -------------------------------------------------------------
 // Algorithm 1: K-Means Clustering with K-Means++ & PCA 2D
 // -------------------------------------------------------------
+// Deterministic seeded PRNG (Mulberry32) for reproducible K-Means++, PCA, and LDA runs
+function createSeededRandom(seed: number = 42): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export class KMeansEngine {
   k: number;
   maxIterations: number;
@@ -132,7 +181,8 @@ export class KMeansEngine {
 
     // K-Means++ Initialization
     const centroids: number[][] = [];
-    const firstIdx = Math.floor(Math.random() * n);
+    const rng = createSeededRandom(42 + k + n);
+    const firstIdx = Math.floor(rng() * n);
     centroids.push([...data[firstIdx]]);
 
     for (let c = 1; c < k; c++) {
@@ -140,7 +190,7 @@ export class KMeansEngine {
         return Math.min(...centroids.map((center) => this.distance(point, center)));
       });
       const sumDistSq = distances.reduce((acc, d) => acc + d * d, 0);
-      let r = Math.random() * sumDistSq;
+      let r = rng() * sumDistSq;
       let nextIdx = 0;
       for (let i = 0; i < n; i++) {
         r -= distances[i] * distances[i];
@@ -229,7 +279,8 @@ export function computePCA2D(data: number[][]): Array<{ x: number; y: number }> 
 
   // 2. Power iteration to find 1st & 2nd principal eigenvectors
   function powerIteration(matrix: number[][], numIters: number = 20): number[] {
-    let v = new Array(dim).fill(0).map(() => Math.random() - 0.5);
+    const pcaRng = createSeededRandom(1337 + dim + matrix.length);
+    let v = new Array(dim).fill(0).map(() => pcaRng() - 0.5);
     for (let iter = 0; iter < numIters; iter++) {
       const nextV = new Array(dim).fill(0);
       for (const row of matrix) {
@@ -266,8 +317,14 @@ export function computePCA2D(data: number[][]): Array<{ x: number; y: number }> 
   });
 
   // Normalize scale to [-80, 80] for SVG viewport
-  const maxX = Math.max(0.01, ...coords.map((c) => Math.abs(c.x)));
-  const maxY = Math.max(0.01, ...coords.map((c) => Math.abs(c.y)));
+  let maxX = 0.01;
+  let maxY = 0.01;
+  for (let i = 0; i < coords.length; i++) {
+    const ax = Math.abs(coords[i].x);
+    const ay = Math.abs(coords[i].y);
+    if (ax > maxX) maxX = ax;
+    if (ay > maxY) maxY = ay;
+  }
 
   return coords.map((c) => ({
     x: Number(((c.x / maxX) * 75).toFixed(2)),
@@ -293,6 +350,7 @@ export class LdaTopicEngine {
     keywords: Array<{ word: string; weight: number }>;
     docShare: number;
   }> {
+    const ldaRng = createSeededRandom(2026);
     const K = this.numTopics;
     const V = vocabulary.length;
     const D = documentsTokens.length;
@@ -318,7 +376,7 @@ export class LdaTopicEngine {
       for (const token of tokens) {
         const wIdx = vocabIndex.get(token);
         if (wIdx !== undefined) {
-          const t = Math.floor(Math.random() * K);
+          const t = Math.floor(ldaRng() * K);
           assigned.push(t);
           docTopicCount[d][t]++;
           topicWordCount[t][wIdx]++;
@@ -354,7 +412,7 @@ export class LdaTopicEngine {
           }
 
           // Sample new topic
-          let sample = Math.random() * sumProb;
+          let sample = ldaRng() * sumProb;
           let newTopic = 0;
           for (let k = 0; k < K; k++) {
             sample -= probs[k];
@@ -503,13 +561,26 @@ export class CitationImpactPredictor {
     const sortedCits = [...docs].map((d) => d.citations || 0).sort((a, b) => b - a);
     const threshold = Math.max(1, sortedCits[Math.floor(sortedCits.length * 0.3)] ?? 1);
 
+    // Deterministic 80/20 train/validation split to prevent venue/author target leakage
+    const splitRng = createSeededRandom(2026 + docs.length);
+    const indices = docs.map((_, i) => i);
+    for (let i = indices.length - 1; i > 0; i--) {
+      const j = Math.floor(splitRng() * (i + 1));
+      [indices[i], indices[j]] = [indices[j], indices[i]];
+    }
+    const splitAt = Math.max(2, Math.floor(docs.length * 0.8));
+    const trainDocs = indices.slice(0, splitAt).map((i) => docs[i]);
+    const valDocs = indices.slice(splitAt).map((i) => docs[i]);
+    const trainStats = CitationImpactPredictor.buildCorpusStats(trainDocs);
     const X: number[][] = [];
     const y: number[] = [];
-    for (const d of docs) {
-      const f = CitationImpactPredictor.extractFeatures(d, docs, stats);
+    for (const d of trainDocs) {
+      const f = CitationImpactPredictor.extractFeatures(d, trainDocs, trainStats);
       X.push([f.teamSize, f.venueImpact, f.abstractDensity, f.keywordNovelty, f.isInternational, f.authorExperience]);
       y.push((d.citations || 0) >= threshold ? 1 : 0);
     }
+    // Store validation set via closure-compatible temp on stats? We evaluate validation right after weights fit below
+    (this as any)._valEval = { valDocs, trainStats, threshold };
 
     const w = [0.2, 0.2, 0.2, 0.2, 0.2, 0.2];
     let b = -0.5;
@@ -528,7 +599,7 @@ export class CitationImpactPredictor {
       for (let j = 0; j < 6; j++) w[j] -= 0.25 * (gradW[j] / X.length + 0.05 * w[j]);
     }
 
-    this.weights = w.map((v) => Math.max(0.05, Number(v.toFixed(4))));
+    this.weights = w.map((v) => Number(v.toFixed(4)));
     this.bias = Number(b.toFixed(4));
 
     let correct = 0;
@@ -593,7 +664,7 @@ export class MachineLearningEngine {
     });
 
     const vectorizer = new TfidfVectorizer();
-    const tfidfMatrix = vectorizer.fitTransform(docTokens, 150);
+    const tfidfMatrix = vectorizer.fitTransform(docTokens, 500);
 
     const kmeans = new KMeansEngine(k, 30);
     const { labels, centroids, inertia } = kmeans.fit(tfidfMatrix);
@@ -629,9 +700,10 @@ export class MachineLearningEngine {
         pca_x: pcaCoords[idx]?.x || 0,
         pca_y: pcaCoords[idx]?.y || 0,
         citations: doc.citations || 0,
-        year: doc.year || 2024,
+        year: doc.year ?? null,
         source: doc.source || doc.SO || "Unknown Venue",
         authors: (doc.authors || doc.AU || []).join(", "),
+        abstract: doc.abstract || doc.AB || "",
       };
     });
 
@@ -643,6 +715,7 @@ export class MachineLearningEngine {
         wcss_inertia: Number(inertia.toFixed(3)),
         total_documents_clustered: records.length,
         vocabulary_dimension: vectorizer.reverseVocab.length,
+        documents_with_abstract: this.docs.filter((d) => String(d.abstract || d.AB || "").trim().length > 20).length,
       },
     };
   }
@@ -658,7 +731,7 @@ export class MachineLearningEngine {
     });
 
     const vectorizer = new TfidfVectorizer();
-    vectorizer.fitTransform(docTokens, 120);
+    vectorizer.fitTransform(docTokens, 400);
 
     const lda = new LdaTopicEngine(numTopics, 30);
     const topics = lda.fit(docTokens, vectorizer.reverseVocab);
@@ -676,7 +749,24 @@ export class MachineLearningEngine {
       summary: {
         algorithm: "Latent Dirichlet Allocation (Gibbs Sampling)",
         topics_count: numTopics,
-        estimated_perplexity: Number((topics.reduce((acc, t) => acc + (t.keywords[0]?.weight ? 1 / Math.max(0.01, t.keywords[0].weight) : 10), 0) / Math.max(1, topics.length)).toFixed(2)),
+        top_word_effective_count: Number((() => {
+          let totalH = 0;
+          let shareSum = 0;
+          for (const t of topics) {
+            const weights = t.keywords.map((kw) => Math.max(1e-9, kw.weight || 0));
+            const wSum = weights.reduce((a, b) => a + b, 0);
+            if (wSum <= 0) continue;
+            let entropy = 0;
+            for (const w of weights) {
+              const p = w / wSum;
+              entropy -= p * Math.log(p);
+            }
+            const share = Math.max(0.01, Number(t.docShare) || 1);
+            totalH += share * entropy;
+            shareSum += share;
+          }
+          return Math.exp(shareSum > 0 ? totalH / shareSum : 0);
+        })().toFixed(2)),
         dominant_topic: records[0]?.topic_name,
       },
     };
@@ -731,8 +821,20 @@ export class MachineLearningEngine {
         model: "L2-Regularized Logistic Classifier trained on Active Corpus",
         accuracy_score: `${predictor.trainingAccuracy}%`,
         target_breakthrough_threshold: actualHighThreshold,
-        top_impact_determinant: evaluations[0]?.feature_attributions?.[0]?.feature || "Empirical Venue Citation Tier",
-        secondary_driver: evaluations[0]?.feature_attributions?.[4]?.feature || "International Co-authorship Advantage",
+        ...(() => {
+          const agg = new Map<string, number>();
+          for (const e of evaluations) {
+            for (const a of (e.feature_attributions as Array<{ feature: string; impactPct?: number; rawScore?: number }> | undefined) || []) {
+              const mag = Math.abs(Number(a.impactPct ?? a.rawScore ?? 0));
+              agg.set(a.feature, (agg.get(a.feature) || 0) + mag);
+            }
+          }
+          const ranked = Array.from(agg.entries()).sort((a, b) => b[1] - a[1]);
+          return {
+            top_impact_determinant: ranked[0]?.[0] || "Empirical Venue Citation Tier",
+            secondary_driver: ranked[1]?.[0] || "International Co-authorship Advantage",
+          };
+        })(),
       },
     };
   }
@@ -760,14 +862,32 @@ export function runEmpiricalGnnAnalysis(
 
   const termStats = new Map<string, { freq: number; citations: number; docIndices: number[] }>();
 
-  docs.forEach((doc, docIdx) => {
+  const canonicalizeConcept = (raw: string): string => {
+    const cleaned = raw
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/[^a-z0-9\s-]/g, " ")
+      .replace(/-/g, " ")
+      .trim();
+    const words = cleaned
+      .split(/\s+/)
+      .map((w) => normalizeToken(w.trim()))
+      .filter((w) => w.length > 1 && !SCIENTIFIC_STOPWORDS.has(w) && !/^\d+$/.test(w));
+    return words.join(" ").trim();
+  };
+
+  const docConceptSets: string[][] = docs.map((doc) => {
     const rawKws =
       doc.keywords && doc.keywords.length > 0
         ? doc.keywords
-        : tokenizeText(`${doc.title || ""} ${doc.abstract || ""}`).slice(0, 6);
-    const uniqueTerms = Array.from(new Set(rawKws.map((k) => k.toLowerCase().trim()).filter((k) => k.length > 2)));
+        : tokenizeText(`${doc.title || ""} ${doc.abstract || ""}`).slice(0, 8);
+    return Array.from(
+      new Set(rawKws.map((k) => canonicalizeConcept(k)).filter((k) => k.length > 2))
+    );
+  });
 
-    for (const term of uniqueTerms) {
+  docs.forEach((doc, docIdx) => {
+    for (const term of docConceptSets[docIdx]) {
       const entry = termStats.get(term) || { freq: 0, citations: 0, docIndices: [] };
       entry.freq += 1;
       entry.citations += doc.citations || 0;
@@ -778,14 +898,14 @@ export function runEmpiricalGnnAnalysis(
 
   const selectedTerms = Array.from(termStats.entries())
     .sort((a, b) => b[1].freq - a[1].freq || b[1].citations - a[1].citations)
-    .slice(0, 18);
+    .slice(0, 32);
 
   const N = selectedTerms.length;
   if (N < 3) {
     return {
       architecture: archUpper,
       hyperparameters: { epochs, hiddenDim, learningRate, dropout, optimizer: "AdamW", activation: "LeakyReLU (negative slope=0.2)" },
-      trainingMetrics: { finalLoss: 0, rocAuc: 0, averagePrecision: 0, meanReciprocalRank: 0, convergenceEpoch: 0 },
+      trainingMetrics: { finalLoss: null, rocAuc: null, averagePrecision: null, meanReciprocalRank: null, convergenceEpoch: null },
       nodeEmbeddings: [],
       predictedLinks: [],
       attentionPairs: [],
@@ -801,12 +921,8 @@ export function runEmpiricalGnnAnalysis(
   const adj: number[][] = Array.from({ length: N }, () => new Array(N).fill(0));
   const rawCooc: number[][] = Array.from({ length: N }, () => new Array(N).fill(0));
 
-  docs.forEach((doc) => {
-    const rawKws =
-      doc.keywords && doc.keywords.length > 0
-        ? doc.keywords
-        : tokenizeText(`${doc.title || ""} ${doc.abstract || ""}`).slice(0, 6);
-    const present = Array.from(new Set(rawKws.map((k) => k.toLowerCase().trim()).filter((k) => termIndex.has(k))));
+  docConceptSets.forEach((concepts) => {
+    const present = concepts.filter((k) => termIndex.has(k));
     for (let i = 0; i < present.length; i++) {
       for (let j = i + 1; j < present.length; j++) {
         const u = termIndex.get(present[i])!;
@@ -817,10 +933,30 @@ export function runEmpiricalGnnAnalysis(
     }
   });
 
+  // Hold out 20% of positive edges strictly BEFORE message passing and Jaccard computation
+  const allPosEdges: Array<[number, number]> = [];
+  for (let i = 0; i < N; i++) {
+    for (let j = i + 1; j < N; j++) {
+      if (rawCooc[i][j] > 0) allPosEdges.push([i, j]);
+    }
+  }
+  const gnnRng = createSeededRandom(31415 + N + epochs);
+  for (let i = allPosEdges.length - 1; i > 0; i--) {
+    const j = Math.floor(gnnRng() * (i + 1));
+    [allPosEdges[i], allPosEdges[j]] = [allPosEdges[j], allPosEdges[i]];
+  }
+  const holdoutCount = allPosEdges.length >= 5 ? Math.max(1, Math.floor(allPosEdges.length * 0.2)) : 0;
+  const holdoutSet = new Set(allPosEdges.slice(0, holdoutCount).map(([u, v]) => `${u}-${v}`));
+  const trainCooc: number[][] = Array.from({ length: N }, () => new Array(N).fill(0));
   for (let i = 0; i < N; i++) {
     adj[i][i] = 1;
-    for (let j = 0; j < N; j++) {
-      if (rawCooc[i][j] > 0) adj[i][j] = rawCooc[i][j];
+    for (let j = i + 1; j < N; j++) {
+      if (rawCooc[i][j] > 0 && !holdoutSet.has(`${i}-${j}`)) {
+        trainCooc[i][j] = rawCooc[i][j];
+        trainCooc[j][i] = rawCooc[i][j];
+        adj[i][j] = rawCooc[i][j];
+        adj[j][i] = rawCooc[i][j];
+      }
     }
   }
 
@@ -877,7 +1013,8 @@ export function runEmpiricalGnnAnalysis(
 
       let normSq = 0;
       for (let f = 0; f < featDim; f++) {
-        const activated = nextH[i][f] >= 0 ? nextH[i][f] : 0.2 * nextH[i][f];
+        const residual = 0.55 * H[i][f] + 0.45 * nextH[i][f];
+        const activated = residual >= 0 ? residual : 0.2 * residual;
         nextH[i][f] = activated;
         normSq += activated * activated;
       }
@@ -886,6 +1023,17 @@ export function runEmpiricalGnnAnalysis(
     }
     H = nextH;
   }
+
+  // Mean-center embeddings across nodes to eliminate over-smoothing cone collapse
+  const meanVec = new Array(featDim).fill(0);
+  for (let i = 0; i < N; i++) {
+    for (let f = 0; f < featDim; f++) meanVec[f] += H[i][f] / N;
+  }
+  H = H.map((vec) => {
+    const centered = vec.map((v, f) => v - meanVec[f]);
+    const norm = Math.sqrt(centered.reduce((acc, v) => acc + v * v, 0)) || 1;
+    return centered.map((v) => v / norm);
+  });
 
   const coords2D = computePCA2D(H);
   const kClusters = Math.min(4, Math.max(2, Math.floor(N / 3)));
@@ -942,27 +1090,115 @@ export function runEmpiricalGnnAnalysis(
     };
   });
 
-  const candidateLinks: Array<{ i: number; j: number; sim: number; sharedNeighbors: string[] }> = [];
+  const isLexicalSubset = (a: string, b: string): boolean => {
+    const aw = a.split(/\s+/);
+    const bw = b.split(/\s+/);
+    const aSet = new Set(aw);
+    const bSet = new Set(bw);
+    return aw.every((w) => bSet.has(w)) || bw.every((w) => aSet.has(w));
+  };
+
+  const pairFeatures = (i: number, j: number, mat: number[][]) => {
+    let cosSim = 0;
+    for (let f = 0; f < featDim; f++) cosSim += H[i][f] * H[j][f];
+    let shared = 0;
+    let union = 0;
+    const sharedNeighbors: string[] = [];
+    for (let k = 0; k < N; k++) {
+      if (k === i || k === j) continue;
+      const a = mat[i][k] > 0;
+      const b = mat[j][k] > 0;
+      if (a && b) {
+        shared += 1;
+        sharedNeighbors.push(selectedTerms[k][0].replace(/\b\w/g, (ch) => ch.toUpperCase()));
+      }
+      if (a || b) union += 1;
+    }
+    const jaccard = union > 0 ? shared / union : 0;
+    return { cosSim, jaccard, sharedNeighbors };
+  };
+
+  // Train a real Logistic Link Head with AdamW using UI epochs, learningRate, and dropout
+  const trainSamples: Array<{ x1: number; x2: number; y: number }> = [];
   for (let i = 0; i < N; i++) {
     for (let j = i + 1; j < N; j++) {
-      if (rawCooc[i][j] > 0) continue;
-      let dot = 0;
-      for (let f = 0; f < featDim; f++) dot += H[i][f] * H[j][f];
-      const sharedNeighbors: string[] = [];
-      for (let k = 0; k < N; k++) {
-        if (k !== i && k !== j && rawCooc[i][k] > 0 && rawCooc[j][k] > 0) {
-          sharedNeighbors.push(selectedTerms[k][0].replace(/\b\w/g, (ch) => ch.toUpperCase()));
-        }
+      const pf = pairFeatures(i, j, trainCooc);
+      if (trainCooc[i][j] > 0) {
+        trainSamples.push({ x1: pf.cosSim, x2: pf.jaccard, y: 1 });
+      } else if (!holdoutSet.has(`${i}-${j}`)) {
+        trainSamples.push({ x1: pf.cosSim, x2: pf.jaccard, y: 0 });
       }
-      candidateLinks.push({ i, j, sim: dot, sharedNeighbors });
     }
   }
 
-  candidateLinks.sort((a, b) => b.sim - a.sim);
-  const predictedLinks = candidateLinks.slice(0, 5).map((cand, idx) => {
+  let w1 = 0.5, w2 = 0.5, bHead = 0;
+  let m1 = 0, m2 = 0, mb = 0;
+  let v1 = 0, v2 = 0, vb = 0;
+  const beta1 = 0.9, beta2 = 0.999, eps = 1e-8, wd = 0.01;
+  let bestTrainLoss = Infinity;
+  let convergenceEpoch = 1;
+  const numTrain = Math.max(1, trainSamples.length);
+
+  for (let ep = 1; ep <= Math.max(1, epochs); ep++) {
+    let g1 = 0, g2 = 0, gb = 0, lossSum = 0;
+    for (const s of trainSamples) {
+      const keep1 = gnnRng() >= dropout ? 1 / Math.max(0.1, 1 - dropout) : 0;
+      const keep2 = gnnRng() >= dropout ? 1 / Math.max(0.1, 1 - dropout) : 0;
+      const dx1 = s.x1 * keep1;
+      const dx2 = s.x2 * keep2;
+      const z = Math.max(-20, Math.min(20, w1 * dx1 + w2 * dx2 + bHead));
+      const p = 1 / (1 + Math.exp(-z));
+      const err = p - s.y;
+      g1 += err * dx1;
+      g2 += err * dx2;
+      gb += err;
+      const pc = Math.min(0.999, Math.max(0.001, p));
+      lossSum += -(s.y * Math.log(pc) + (1 - s.y) * Math.log(1 - pc));
+    }
+    g1 = g1 / numTrain + wd * w1;
+    g2 = g2 / numTrain + wd * w2;
+    gb = gb / numTrain;
+    m1 = beta1 * m1 + (1 - beta1) * g1;
+    m2 = beta1 * m2 + (1 - beta1) * g2;
+    mb = beta1 * mb + (1 - beta1) * gb;
+    v1 = beta2 * v1 + (1 - beta2) * g1 * g1;
+    v2 = beta2 * v2 + (1 - beta2) * g2 * g2;
+    vb = beta2 * vb + (1 - beta2) * gb * gb;
+    const b1c = 1 - Math.pow(beta1, ep);
+    const b2c = 1 - Math.pow(beta2, ep);
+    w1 -= learningRate * ((m1 / b1c) / (Math.sqrt(v1 / b2c) + eps));
+    w2 -= learningRate * ((m2 / b1c) / (Math.sqrt(v2 / b2c) + eps));
+    bHead -= learningRate * ((mb / b1c) / (Math.sqrt(vb / b2c) + eps));
+
+    const epLoss = lossSum / numTrain;
+    if (epLoss < bestTrainLoss - 1e-4) {
+      bestTrainLoss = epLoss;
+      convergenceEpoch = ep;
+    }
+  }
+
+  const computeLinkScore = (i: number, j: number) => {
+    const pf = pairFeatures(i, j, trainCooc);
+    const rawScore = w1 * pf.cosSim + w2 * pf.jaccard + bHead;
+    const prob = 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, rawScore))));
+    return { rawScore, prob, sharedNeighbors: pf.sharedNeighbors };
+  };
+
+  const candidateLinks: Array<{ i: number; j: number; sim: number; prob: number; sharedNeighbors: string[] }> = [];
+  for (let i = 0; i < N; i++) {
+    for (let j = i + 1; j < N; j++) {
+      if (rawCooc[i][j] > 0) continue;
+      if (isLexicalSubset(selectedTerms[i][0], selectedTerms[j][0])) continue;
+      const { rawScore, prob, sharedNeighbors } = computeLinkScore(i, j);
+      candidateLinks.push({ i, j, sim: rawScore, prob, sharedNeighbors });
+    }
+  }
+
+  candidateLinks.sort((a, b) => b.prob - a.prob);
+  const predictedLinks = candidateLinks.slice(0, 6).map((cand, idx) => {
     const srcName = nodeEmbeddings[cand.i].name;
     const tgtName = nodeEmbeddings[cand.j].name;
-    const prob = Number(Math.min(0.98, Math.max(0.51, cand.sim)).toFixed(3));
+    const prob = Number(cand.prob.toFixed(3));
     return {
       id: `link-pred-${idx + 1}`,
       source: srcName,
@@ -971,21 +1207,21 @@ export function runEmpiricalGnnAnalysis(
       topologicalDistance: cand.sharedNeighbors.length > 0 ? 2 : 3,
       epistemicNovelty: nodeEmbeddings[cand.i].communityGNN !== nodeEmbeddings[cand.j].communityGNN ? "Cross-Cluster Convergence" : "Latent Neighborhood Closure",
       sharedLatentDim: cand.sharedNeighbors.length > 0 ? cand.sharedNeighbors.slice(0, 3) : ["Latent TF-IDF Manifold", "2-Hop Structural Context"],
-      mechanism: `${archUpper} message-passing detected high latent embedding similarity (${prob}) between "${srcName}" and "${tgtName}" despite zero direct co-occurrence in the corpus.`,
+      mechanism: `${archUpper} + AdamW link head detected latent embedding & neighborhood compatibility (${(prob * 100).toFixed(1)}%) between "${srcName}" and "${tgtName}" despite zero direct co-occurrence in the corpus.`,
     };
   });
 
   const connectedPairs: Array<{ i: number; j: number; alpha: number; cooc: number }> = [];
   for (let i = 0; i < N; i++) {
     for (let j = i + 1; j < N; j++) {
-      if (rawCooc[i][j] > 0) {
-        connectedPairs.push({ i, j, alpha: Number(((attentionMatrix[i][j] + attentionMatrix[j][i]) / 2).toFixed(3)), cooc: rawCooc[i][j] });
+      if (trainCooc[i][j] > 0) {
+        connectedPairs.push({ i, j, alpha: Number(((attentionMatrix[i][j] + attentionMatrix[j][i]) / 2).toFixed(3)), cooc: trainCooc[i][j] });
       }
     }
   }
   connectedPairs.sort((a, b) => b.alpha - a.alpha);
 
-  const attentionPairs = connectedPairs.slice(0, 5).map((pair) => {
+  const attentionPairs = connectedPairs.slice(0, 6).map((pair) => {
     const srcName = nodeEmbeddings[pair.i].name;
     const tgtName = nodeEmbeddings[pair.j].name;
     const isBridge = nodeEmbeddings[pair.i].communityGNN !== nodeEmbeddings[pair.j].communityGNN;
@@ -998,26 +1234,38 @@ export function runEmpiricalGnnAnalysis(
     };
   });
 
+  // Evaluate ROC-AUC, AP, MRR, and BCE loss strictly on held-out edges vs negative pairs
   let concordant = 0;
-  const posSims: number[] = [];
-  const negSims: number[] = [];
+  const posScores: number[] = [];
+  const negScores: number[] = [];
+  let bceSum = 0;
+  let bceCount = 0;
   for (let i = 0; i < N; i++) {
     for (let j = i + 1; j < N; j++) {
-      let dot = 0;
-      for (let f = 0; f < featDim; f++) dot += H[i][f] * H[j][f];
-      if (rawCooc[i][j] > 0) posSims.push(dot);
-      else negSims.push(dot);
+      const isHoldoutPos = holdoutSet.has(`${i}-${j}`);
+      const isNeg = rawCooc[i][j] === 0;
+      if (holdoutCount > 0 && !isHoldoutPos && !isNeg) continue;
+      const { rawScore, prob } = computeLinkScore(i, j);
+      const clippedP = Math.min(0.999, Math.max(0.001, prob));
+      if (holdoutCount > 0 ? isHoldoutPos : rawCooc[i][j] > 0) {
+        posScores.push(rawScore);
+        bceSum += -Math.log(clippedP);
+        bceCount += 1;
+      } else {
+        negScores.push(rawScore);
+        bceSum += -Math.log(1 - clippedP);
+        bceCount += 1;
+      }
     }
   }
-  for (const p of posSims) {
-    for (const n of negSims) {
+  for (const p of posScores) {
+    for (const n of negScores) {
       if (p > n) concordant += 1;
       else if (p === n) concordant += 0.5;
     }
   }
-  const rocAuc = posSims.length > 0 && negSims.length > 0 ? Number((concordant / (posSims.length * negSims.length)).toFixed(3)) : 0.5;
-  const meanPosSim = posSims.length > 0 ? posSims.reduce((a, b) => a + b, 0) / posSims.length : 0.5;
-  const finalLoss = Number(Math.max(0.01, 1 - meanPosSim).toFixed(4));
+  const rocAuc = posScores.length > 0 && negScores.length > 0 ? Number((concordant / (posScores.length * negScores.length)).toFixed(3)) : null;
+  const finalLoss = Number((bceCount > 0 ? bceSum / bceCount : 0.5).toFixed(4));
 
   return {
     architecture: archUpper,
@@ -1025,9 +1273,34 @@ export function runEmpiricalGnnAnalysis(
     trainingMetrics: {
       finalLoss,
       rocAuc,
-      averagePrecision: Number(Math.min(0.99, rocAuc * 0.97).toFixed(3)),
-      meanReciprocalRank: Number(Math.min(0.99, rocAuc * 0.94).toFixed(3)),
-      convergenceEpoch: Math.max(1, Math.round(epochs * 0.75)),
+      averagePrecision: Number((() => {
+        const allPairs = [
+          ...posScores.map((s) => ({ s, y: 1 })),
+          ...negScores.map((s) => ({ s, y: 0 })),
+        ].sort((a, b) => b.s - a.s);
+        let hits = 0;
+        let apSum = 0;
+        for (let idx = 0; idx < allPairs.length; idx++) {
+          if (allPairs[idx].y === 1) {
+            hits += 1;
+            apSum += hits / (idx + 1);
+          }
+        }
+        return posScores.length > 0 ? apSum / posScores.length : 0;
+      })().toFixed(3)),
+      meanReciprocalRank: Number((() => {
+        if (posScores.length === 0) return 0;
+        let rrSum = 0;
+        for (const ps of posScores) {
+          let rank = 1;
+          for (const ns of negScores) {
+            if (ns >= ps) rank += 1;
+          }
+          rrSum += 1 / rank;
+        }
+        return rrSum / posScores.length;
+      })().toFixed(3)),
+      convergenceEpoch,
     },
     nodeEmbeddings,
     predictedLinks,

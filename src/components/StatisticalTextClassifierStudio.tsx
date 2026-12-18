@@ -52,10 +52,10 @@ export function StatisticalTextClassifierStudio({ dataset }: Props) {
 
   // Live Interactive Inference Playground
   const [testTitle, setTestTitle] = useState<string>(
-    "Foundation Transformers and Self-Supervised Topological Embeddings for Biological Networks"
+    "Evaluating Retrieval-Augmented Generation and Hallucination Mitigation in Large Language Models"
   );
   const [testAbstract, setTestAbstract] = useState<string>(
-    "We present a novel self-supervised foundation transformer model trained on large-scale topological biological network graphs and single-cell RNA transcriptomic datasets. Our empirical results demonstrate breakthrough predictive performance across multi-modal gene regulatory benchmarks."
+    "We evaluate retrieval-augmented generation frameworks to reduce factual hallucinations in large language models across domain-specific benchmarks, measuring precision, reasoning reliability, and human-in-the-loop verification."
   );
   const [isPredicting, setIsPredicting] = useState<boolean>(false);
   const [predictResult, setPredictResult] = useState<any>(null);
@@ -203,9 +203,6 @@ export function StatisticalTextClassifierStudio({ dataset }: Props) {
                 <h3 className="text-lg font-black tracking-tight text-slate-900">
                   Statistical Text Classification & Stratified K-Fold CV
                 </h3>
-                <span className="rounded-full bg-indigo-100 px-3 py-0.5 text-xs font-black text-indigo-800 tracking-wider">
-                  Milestone [761]
-                </span>
                 <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-bold text-purple-700">
                   TF-IDF + N-Grams
                 </span>
@@ -675,7 +672,7 @@ export function StatisticalTextClassifierStudio({ dataset }: Props) {
             <div>
               <div className="flex items-center gap-2">
                 <h4 className="text-base font-black text-slate-900">
-                  Distinctive Feature Ranking per Era or Cohort [761]
+                  Distinctive Feature Ranking per Era or Cohort
                 </h4>
                 <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black text-emerald-800">
                   Distinctive Feature Ranking
