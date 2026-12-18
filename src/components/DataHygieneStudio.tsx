@@ -36,7 +36,37 @@ interface Props {
   datasets: Dataset[];
   selectedDatasetId?: string;
   onRefreshData: () => void;
-  initialSubTab?: "health" | "dedup" | "prisma" | "records";
+  initialSubTab?: "health" | "dedup" | "prisma" | "records" | "retractions";
+}
+
+type IntegrityCategory = "RETRACTION" | "EXPRESSION_OF_CONCERN" | "CORRECTION_ERRATUM";
+
+interface IntegrityItem {
+  id: string;
+  title: string;
+  category: IntegrityCategory;
+  badgeLabel: string;
+  year: number | string;
+  doi: string;
+  citations: number;
+  venue: string;
+}
+
+function classifyIntegrityRecord(doc: any): { category: IntegrityCategory; badgeLabel: string } | null {
+  const title = String(doc?.TI || doc?.title || "");
+  const dt = String(doc?.DT || doc?.documentType || doc?.document_type || "");
+  const combined = `${title} ${dt}`.toLowerCase();
+
+  if (/\bretract(?:ed|ion|s)?\b/i.test(combined)) {
+    return { category: "RETRACTION", badgeLabel: "Retraction / Notice" };
+  }
+  if (/expression of concern/i.test(combined)) {
+    return { category: "EXPRESSION_OF_CONCERN", badgeLabel: "Expression of Concern" };
+  }
+  if (/\b(?:erratum|correction|corrigendum)\b/i.test(combined)) {
+    return { category: "CORRECTION_ERRATUM", badgeLabel: "Erratum / Correction" };
+  }
+  return null;
 }
 
 export function DataHygieneStudio({
@@ -47,9 +77,7 @@ export function DataHygieneStudio({
 }: Props) {
   const { getAiRequestOptions } = useAiProvider();
   const activeDatasetId = selectedDatasetId || datasets[0]?.id || "";
-  const [activeSubTab, setActiveSubTab] = useState<
-    "health" | "dedup" | "prisma" | "records"
-  >(initialSubTab || "health");
+  const [activeSubTab, setActiveSubTab] = useState<"health" | "dedup" | "prisma" | "records" | "retractions">(initialSubTab || "health");
 
   useEffect(() => {
     if (initialSubTab) {
@@ -59,6 +87,79 @@ export function DataHygieneStudio({
 
   const prisma = usePrismaFlow(activeDatasetId);
   const { documents, total: documentTotal, loading: isLoadingDocs, error: documentsError } = useVersionDocuments(activeDatasetId, prisma.version?.id);
+  const [integrityFilter, setIntegrityFilter] = useState<"ALL" | IntegrityCategory>("ALL");
+
+  const integrityAnalysis = useMemo(() => {
+    const list = Array.isArray(documents) ? documents : [];
+    const items: IntegrityItem[] = [];
+    const byYear: Record<string, { retraction: number; concern: number; correction: number }> = {};
+
+    let retractionCount = 0;
+    let concernCount = 0;
+    let correctionCount = 0;
+
+    for (let idx = 0; idx < list.length; idx++) {
+      const doc: any = list[idx];
+      const classified = classifyIntegrityRecord(doc);
+      if (!classified) continue;
+
+      const yearVal = doc?.PY || doc?.year || "N/A";
+      const yearKey = String(yearVal);
+      if (!byYear[yearKey]) {
+        byYear[yearKey] = { retraction: 0, concern: 0, correction: 0 };
+      }
+
+      if (classified.category === "RETRACTION") {
+        retractionCount++;
+        byYear[yearKey].retraction++;
+      } else if (classified.category === "EXPRESSION_OF_CONCERN") {
+        concernCount++;
+        byYear[yearKey].concern++;
+      } else {
+        correctionCount++;
+        byYear[yearKey].correction++;
+      }
+
+      items.push({
+        id: String(doc?.id || doc?.UT || doc?.EID || `int-${idx}`),
+        title: String(doc?.TI || doc?.title || "Untitled Record"),
+        category: classified.category,
+        badgeLabel: classified.badgeLabel,
+        year: yearVal,
+        doi: String(doc?.DOI || doc?.doi || "?"),
+        citations: Number(doc?.TC ?? doc?.citations ?? 0) || 0,
+        venue: String(doc?.SO || doc?.source || "?"),
+      });
+    }
+
+    const totalCorpus = typeof documentTotal === "number" && documentTotal > 0 ? documentTotal : list.length;
+    const totalFlagged = items.length;
+    const retractionRatePct = totalCorpus > 0 ? ((retractionCount / totalCorpus) * 100).toFixed(2) : "0.00";
+    const yearRows = Object.entries(byYear)
+      .map(([year, counts]) => ({
+        year,
+        ...counts,
+        total: counts.retraction + counts.concern + counts.correction,
+      }))
+      .sort((a, b) => b.year.localeCompare(a.year));
+
+    return {
+      items,
+      retractionCount,
+      concernCount,
+      correctionCount,
+      totalFlagged,
+      totalCorpus,
+      retractionRatePct,
+      yearRows,
+    };
+  }, [documents, documentTotal]);
+
+  const filteredIntegrityItems = useMemo(() => {
+    if (integrityFilter === "ALL") return integrityAnalysis.items;
+    return integrityAnalysis.items.filter((item) => item.category === integrityFilter);
+  }, [integrityAnalysis.items, integrityFilter]);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [isDeduplicating, setIsDeduplicating] = useState(false);
   const [dedupSummary, setDedupSummary] = useState<PrismaDedupSummary | null>(null);
@@ -421,6 +522,26 @@ ${prismaAiReport.recommendationsForAuthors.map((r) => `- ${r}`).join("\n")}
             Browse Canonical Bibliographic Records (
             {documentTotal === null ? "Not recorded" : documentTotal.toLocaleString()})
           </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab("retractions")}
+              className={`tabular-metrics inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                activeSubTab === "retractions"
+                  ? "bg-brand-500 text-white shadow-xs"
+                  : "text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary"
+              }`}
+            >
+              Retractions &amp; Integrity
+              <span
+                className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                  activeSubTab === "retractions"
+                    ? "bg-white/20 text-white"
+                    : "border border-status-warning-border bg-status-warning-bg text-status-warning-text"
+                }`}
+              >
+                {integrityAnalysis.retractionCount + integrityAnalysis.concernCount}
+              </span>
+            </button>
         </div>
 
         {isLoadingDocs && (
@@ -1246,6 +1367,174 @@ ${prismaAiReport.recommendationsForAuthors.map((r) => `- ${r}`).join("\n")}
                 </div>
               </div>
             ))}
+          </Card>
+        </div>
+      )}
+
+      {/* SUB-TAB 5: RETRACTIONS & RESEARCH INTEGRITY */}
+      {activeSubTab === "retractions" && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+            <Card padding="md">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                Retractions &amp; Notices
+              </div>
+              <div className="tabular-metrics mt-1 text-2xl font-extrabold text-status-danger-text">
+                {integrityAnalysis.retractionCount}
+              </div>
+              <div className="mt-1 text-[11px] text-ink-secondary">
+                {integrityAnalysis.retractionRatePct}% of {integrityAnalysis.totalCorpus.toLocaleString()} records
+              </div>
+            </Card>
+
+            <Card padding="md">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                Expression of Concern
+              </div>
+              <div className="tabular-metrics mt-1 text-2xl font-extrabold text-status-warning-text">
+                {integrityAnalysis.concernCount}
+              </div>
+              <div className="mt-1 text-[11px] text-ink-secondary">
+                Editorial integrity warnings
+              </div>
+            </Card>
+
+            <Card padding="md">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                Errata &amp; Corrections
+              </div>
+              <div className="tabular-metrics mt-1 text-2xl font-extrabold text-ink-primary">
+                {integrityAnalysis.correctionCount}
+              </div>
+              <div className="mt-1 text-[11px] text-ink-secondary">
+                Post-publication corrections
+              </div>
+            </Card>
+
+            <Card padding="md">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
+                Total Flagged Records
+              </div>
+              <div className="tabular-metrics mt-1 text-2xl font-extrabold text-brand-600">
+                {integrityAnalysis.totalFlagged}
+              </div>
+              <div className="mt-1 text-[11px] text-ink-secondary">
+                Matched across titles &amp; document types
+              </div>
+            </Card>
+          </div>
+
+          {integrityAnalysis.yearRows.length > 0 && (
+            <Card padding="lg">
+              <h3 className="text-sm font-bold text-ink-primary">Yearly Breakdown of Integrity Flags</h3>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                Distribution of retractions, expressions of concern, and corrections by publication year.
+              </p>
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border-subtle text-[11px] font-bold uppercase text-ink-muted">
+                      <th className="py-2 pr-4">Year</th>
+                      <th className="py-2 px-4">Retractions</th>
+                      <th className="py-2 px-4">Expression of Concern</th>
+                      <th className="py-2 px-4">Errata / Corrections</th>
+                      <th className="py-2 pl-4">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle tabular-metrics">
+                    {integrityAnalysis.yearRows.map((row) => (
+                      <tr key={row.year}>
+                        <td className="py-2.5 pr-4 font-bold text-ink-primary">{row.year}</td>
+                        <td className="py-2.5 px-4 text-status-danger-text font-semibold">{row.retraction}</td>
+                        <td className="py-2.5 px-4 text-status-warning-text font-semibold">{row.concern}</td>
+                        <td className="py-2.5 px-4 text-ink-secondary">{row.correction}</td>
+                        <td className="py-2.5 pl-4 font-bold text-ink-primary">{row.total}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+
+          <Card padding="lg">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-4">
+              <div>
+                <h3 className="text-sm font-bold text-ink-primary">Flagged Records Ledger</h3>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  Inspect retraction notices, expressions of concern, and errata in the active corpus.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { key: "ALL", label: `All (${integrityAnalysis.totalFlagged})` },
+                    { key: "RETRACTION", label: `Retractions (${integrityAnalysis.retractionCount})` },
+                    { key: "EXPRESSION_OF_CONCERN", label: `Concerns (${integrityAnalysis.concernCount})` },
+                    { key: "CORRECTION_ERRATUM", label: `Corrections (${integrityAnalysis.correctionCount})` },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setIntegrityFilter(f.key)}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                      integrityFilter === f.key
+                        ? "bg-brand-500 text-white"
+                        : "bg-surface-subtle text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredIntegrityItems.length === 0 ? (
+              <div className="py-8 text-center text-xs text-ink-muted">
+                No records match the selected integrity filter in this dataset view.
+              </div>
+            ) : (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border-subtle text-[11px] font-bold uppercase text-ink-muted">
+                      <th className="py-2 pr-4">Title</th>
+                      <th className="py-2 px-3">Status</th>
+                      <th className="py-2 px-3">Year</th>
+                      <th className="py-2 px-3">Citations</th>
+                      <th className="py-2 pl-3">DOI</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-subtle">
+                    {filteredIntegrityItems.map((item) => (
+                      <tr key={item.id}>
+                        <td className="py-2.5 pr-4 font-medium text-ink-primary">
+                          <div>{item.title}</div>
+                          <div className="text-[10px] text-ink-muted">{item.venue}</div>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span
+                            className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                              item.category === "RETRACTION"
+                                ? "bg-status-danger-bg text-status-danger-text"
+                                : item.category === "EXPRESSION_OF_CONCERN"
+                                ? "bg-status-warning-bg text-status-warning-text"
+                                : "bg-surface-subtle text-ink-secondary"
+                            }`}
+                          >
+                            {item.badgeLabel}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 tabular-metrics text-ink-secondary">{item.year}</td>
+                        <td className="py-2.5 px-3 tabular-metrics text-ink-secondary">{item.citations}</td>
+                        <td className="py-2.5 pl-3 font-mono text-[11px] text-ink-muted">{item.doi}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Card>
         </div>
       )}

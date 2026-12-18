@@ -102,19 +102,47 @@ export interface FrontierDetectionCombinedOutput {
 // ================= STOP WORDS FOR SCIENTOMETRIC EXTRACTION =================
 const STOP_WORDS = new Set([
   "the", "of", "and", "in", "to", "a", "is", "for", "from", "with", "by", "on", "as",
-  "an", "at", "that", "this", "are", "be", "which", "or", "it", "we", "study", "analysis",
-  "using", "based", "results", "approach", "method", "system", "data", "model", "paper",
-  "review", "investigation", "development", "application", "new", "comparative", "role",
-  "during", "between", "through", "its", "into", "can", "their", "such", "these", "al",
-  "et", "case", "effect", "effects", "evaluation", "towards", "two", "one", "high",
+  "an", "at", "that", "this", "are", "be", "which", "or", "it", "we", "study", "studies",
+  "analysis", "analyses", "using", "used", "use", "based", "results", "approach", "approaches",
+  "method", "methods", "methodology", "system", "systems", "data", "model", "models", "paper",
+  "review", "survey", "overview", "investigation", "development", "application", "applications",
+  "new", "novel", "comparative", "role", "during", "between", "through", "its", "into", "can",
+  "their", "such", "these", "those", "al", "et", "case", "effect", "effects", "evaluation",
+  "towards", "toward", "two", "one", "three", "four", "five", "high", "low", "via", "within",
+  "without", "across", "among", "beyond", "under", "over", "about", "after", "before", "while",
+  "more", "most", "other", "some", "all", "any", "each", "both", "many", "much", "also",
+  "framework", "technique", "techniques", "performance", "challenges", "opportunities",
+  "perspective", "perspectives", "recent", "current", "future", "proposed", "exploring",
+  "understanding", "investigating", "evaluating", "assessing", "improving", "enhancing",
+  "comprehensive", "systematic", "empirical", "experimental", "theoretical", "preliminary",
 ]);
 
-// Clean word
+// Generic prefixes/adjectives excluded as standalone unigrams, but still allowed inside multi-word phrases
+const UNIGRAM_ONLY_STOP_WORDS = new Set([
+  "multi", "aware", "driven", "oriented", "enabled", "assisted", "enhanced", "guided",
+  "powered", "specific", "related", "level", "scale", "real", "time", "open", "source",
+  "free", "self", "semi", "non", "pre", "post", "cross", "inter", "intra", "meta", "auto",
+  "sub", "large", "small", "single", "dual", "multiple", "various", "different", "general",
+  "global", "local", "dynamic", "static", "adaptive", "active", "interactive", "integrated",
+  "unified", "flexible", "scalable", "reliable", "practical", "simple", "complex", "advanced",
+  "modern", "traditional", "standard", "common", "typical", "effective", "efficient", "robust",
+  "accurate", "fast", "rapid", "improved", "automatic", "automated", "first", "second", "third",
+  "state", "datasets", "dataset", "problem", "problems", "issue", "issues", "task", "tasks",
+]);
+
+// Clean term while preserving internal hyphens and normalizing Unicode dashes
 function cleanWord(w: string): string {
   return w
     .toLowerCase()
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .replace(/\s*-\s*/g, "-")
     .replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, "")
+    .replace(/\s+/g, " ")
     .trim();
+}
+
+function canonicalTermKey(term: string): string {
+  return term.replace(/-/g, " ").replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -137,8 +165,8 @@ export function computeKleinbergBursts(
   const minFreq = options.minFrequency ?? 3;
   const topN = options.topN ?? 35;
 
-  const validDocs = docs.filter((d) => d.year && typeof d.year === "number" && d.year > 1900);
-  if (validDocs.length === 0) {
+  const rawValidDocs = docs.filter((d) => d.year && typeof d.year === "number" && d.year > 1900);
+  if (rawValidDocs.length === 0) {
     return {
       dataset_id: options.datasetId || "dataset-1",
       dataset_name: options.datasetName || "Corpus",
@@ -152,8 +180,41 @@ export function computeKleinbergBursts(
     };
   }
 
-  // Determine year range
-  const years = Array.from(new Set(validDocs.map((d) => d.year))).sort((a, b) => a - b);
+  // Boundary-effect mitigation:
+  // 1) Exclude future early-access publication years (> current calendar year) when non-future docs exist.
+  // 2) Trim sparse trailing years (< max(10, 10% of recent 3-year median)) in corpora with >= 50 docs.
+  const currentCalendarYear = new Date().getFullYear();
+  let validDocs = rawValidDocs.filter((d) => d.year <= currentCalendarYear);
+  if (validDocs.length === 0) {
+    validDocs = rawValidDocs;
+  }
+
+  let years = Array.from(new Set(validDocs.map((d) => d.year))).sort((a, b) => a - b);
+  const rawDocsPerYear = new Map<number, number>();
+  for (const d of validDocs) {
+    rawDocsPerYear.set(d.year, (rawDocsPerYear.get(d.year) || 0) + 1);
+  }
+
+  if (validDocs.length >= 50 && years.length >= 4) {
+    while (years.length >= 4) {
+      const lastY = years[years.length - 1];
+      const lastCount = rawDocsPerYear.get(lastY) || 0;
+      const prevWindow = years
+        .slice(Math.max(0, years.length - 4), years.length - 1)
+        .map((y) => rawDocsPerYear.get(y) || 0)
+        .sort((a, b) => a - b);
+      const recentMedian = prevWindow[Math.floor(prevWindow.length / 2)] || 0;
+      const minTerminalDocs = Math.max(10, Math.floor(recentMedian * 0.1));
+      if (lastCount < minTerminalDocs) {
+        years.pop();
+      } else {
+        break;
+      }
+    }
+    const maxKeptYear = years[years.length - 1];
+    validDocs = validDocs.filter((d) => d.year <= maxKeptYear);
+  }
+
   const minYear = years[0];
   const maxYear = years[years.length - 1];
   const T = years.length;
@@ -168,50 +229,107 @@ export function computeKleinbergBursts(
   }
   const totalCorpusDocs = validDocs.length;
 
-  // Extract terms (from keywords and title tokens)
-  const termYearMap = new Map<string, Map<number, number>>();
-  const termTotalMap = new Map<string, number>();
+  // If the terminal year is still an incomplete current year (< 50% of prior year's volume),
+  // treat bursts active in either the terminal year or the immediately preceding complete year as Hot Frontiers.
+  const terminalDocsCount = docsPerYear.get(maxYear) || 0;
+  const priorDocsCount = T >= 2 ? (docsPerYear.get(years[T - 2]) || 0) : 0;
+  const terminalYearIsPartial =
+    T >= 3 && maxYear === currentCalendarYear && priorDocsCount > 0 && terminalDocsCount < priorDocsCount * 0.5;
+  const hotStartYear = terminalYearIsPartial ? years[T - 2] : maxYear;
+
+  // Extract terms (unifying hyphenated and space-separated variants)
+  const canonYearMap = new Map<string, Map<number, number>>();
+  const canonTotalMap = new Map<string, number>();
+  const surfaceFormCounts = new Map<string, Map<string, number>>();
+
+  const registerDocTerm = (docCanonSet: Map<string, string>, rawTerm: string) => {
+    const cleaned = cleanWord(rawTerm);
+    if (cleaned.length < 3) return;
+    const canon = canonicalTermKey(cleaned);
+    if (canon.length < 3 || STOP_WORDS.has(canon)) return;
+    const isSingleWord = !canon.includes(" ");
+    if (isSingleWord && UNIGRAM_ONLY_STOP_WORDS.has(canon)) return;
+    // Prefer hyphenated surface form if seen in the same document
+    const existing = docCanonSet.get(canon);
+    if (!existing || (!existing.includes("-") && cleaned.includes("-"))) {
+      docCanonSet.set(canon, cleaned);
+    }
+  };
 
   for (const d of validDocs) {
-    const docTerms = new Set<string>();
+    const docTerms = new Map<string, string>();
 
     // 1. Author and Index Keywords
     if (Array.isArray(d.keywords)) {
       for (const kw of d.keywords) {
-        const cleaned = cleanWord(kw);
-        if (cleaned.length >= 3 && !STOP_WORDS.has(cleaned)) {
-          docTerms.add(cleaned);
-        }
+        registerDocTerm(docTerms, kw);
       }
     }
 
-    // 2. Title meaningful n-grams / words
+    // 2. Title meaningful terms & bigrams (preserving internal hyphens so compounds do not fragment)
     if (d.title) {
-      const words = d.title.split(/[\s,.:;()\-â€“â€”"'/]+/);
-      for (const raw of words) {
-        const cw = cleanWord(raw);
-        if (cw.length >= 4 && !STOP_WORDS.has(cw)) {
-          docTerms.add(cw);
+      const words = d.title.split(/[\s,.:;()[\]{}"'/?!\u2013\u2014]+/);
+      const cleanedTokens = words.map((raw) => cleanWord(raw));
+
+      for (const cw of cleanedTokens) {
+        if (cw.length >= 4 && !STOP_WORDS.has(cw) && !UNIGRAM_ONLY_STOP_WORDS.has(cw)) {
+          registerDocTerm(docTerms, cw);
         }
       }
-      // Bigrams
-      for (let i = 0; i < words.length - 1; i++) {
-        const w1 = cleanWord(words[i]);
-        const w2 = cleanWord(words[i + 1]);
-        if (w1.length >= 3 && w2.length >= 3 && !STOP_WORDS.has(w1) && !STOP_WORDS.has(w2)) {
-          docTerms.add(`${w1} ${w2}`);
+
+      // Bigrams (allowing generic modifiers like "multi" or "open" inside 2-word phrases)
+      for (let i = 0; i < cleanedTokens.length - 1; i++) {
+        const w1 = cleanedTokens[i];
+        const w2 = cleanedTokens[i + 1];
+        if (
+          w1.length >= 3 &&
+          w2.length >= 3 &&
+          !STOP_WORDS.has(w1) &&
+          !STOP_WORDS.has(w2) &&
+          !(UNIGRAM_ONLY_STOP_WORDS.has(w1) && UNIGRAM_ONLY_STOP_WORDS.has(w2))
+        ) {
+          registerDocTerm(docTerms, `${w1} ${w2}`);
         }
       }
     }
 
-    for (const term of docTerms) {
-      if (!termYearMap.has(term)) {
-        termYearMap.set(term, new Map());
+    for (const [canon, surface] of docTerms.entries()) {
+      if (!canonYearMap.has(canon)) {
+        canonYearMap.set(canon, new Map());
       }
-      const yMap = termYearMap.get(term)!;
+      const yMap = canonYearMap.get(canon)!;
       yMap.set(d.year, (yMap.get(d.year) || 0) + 1);
-      termTotalMap.set(term, (termTotalMap.get(term) || 0) + 1);
+      canonTotalMap.set(canon, (canonTotalMap.get(canon) || 0) + 1);
+
+      if (!surfaceFormCounts.has(canon)) {
+        surfaceFormCounts.set(canon, new Map());
+      }
+      const sMap = surfaceFormCounts.get(canon)!;
+      sMap.set(surface, (sMap.get(surface) || 0) + 1);
     }
+  }
+
+  // Pick the canonical display surface form (most frequent; tie-break prefers hyphenated form)
+  const termYearMap = new Map<string, Map<number, number>>();
+  const termTotalMap = new Map<string, number>();
+
+  for (const [canon, yMap] of canonYearMap.entries()) {
+    const sMap = surfaceFormCounts.get(canon);
+    let displayTerm = canon;
+    if (sMap && sMap.size > 0) {
+      let bestCount = -1;
+      for (const [surface, cnt] of sMap.entries()) {
+        if (
+          cnt > bestCount ||
+          (cnt === bestCount && surface.includes("-") && !displayTerm.includes("-"))
+        ) {
+          bestCount = cnt;
+          displayTerm = surface;
+        }
+      }
+    }
+    termYearMap.set(displayTerm, yMap);
+    termTotalMap.set(displayTerm, canonTotalMap.get(canon) || 0);
   }
 
   // Filter candidates by min frequency
@@ -342,9 +460,13 @@ export function computeKleinbergBursts(
           // Finished a burst interval
           const burstEndIdx = t - 1;
           const weight = computeBurstWeight(years, yMap, docsPerYear, stateSequence, burstStartIdx, burstEndIdx, emissionCost);
-          const isHot = burstEndIdx === T - 1 || years[burstEndIdx] === maxYear;
+          const isHot = burstEndIdx === T - 1 || years[burstEndIdx] >= hotStartYear;
+          let burstOccurrences = 0;
+          for (let bi = burstStartIdx; bi <= burstEndIdx; bi++) {
+            burstOccurrences += yMap.get(years[bi]) || 0;
+          }
 
-          if (weight > 0.05) {
+          if (weight > 0.05 && burstOccurrences >= 2) {
             burstItems.push({
               id: `burst-${term.replace(/[^a-z0-9]/g, "-")}-${years[burstStartIdx]}`,
               word: term,
@@ -367,7 +489,11 @@ export function computeKleinbergBursts(
     if (inBurst) {
       const burstEndIdx = T - 1;
       const weight = computeBurstWeight(years, yMap, docsPerYear, stateSequence, burstStartIdx, burstEndIdx, emissionCost);
-      if (weight > 0.05) {
+      let burstOccurrences = 0;
+      for (let bi = burstStartIdx; bi <= burstEndIdx; bi++) {
+        burstOccurrences += yMap.get(years[bi]) || 0;
+      }
+      if (weight > 0.05 && burstOccurrences >= 2) {
         burstItems.push({
           id: `burst-${term.replace(/[^a-z0-9]/g, "-")}-${years[burstStartIdx]}`,
           word: term,

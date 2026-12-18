@@ -240,7 +240,7 @@ export function UploadDatasetModal({
   const [name] = useState("");
   const [source, setSource] = useState("auto");
   const [files, setFiles] = useState<FileList | null>(null);
-  const [mergeOnUpload, setMergeOnUpload] = useState<boolean>(true);
+  const mergeOnUpload = false;
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
 
@@ -374,26 +374,6 @@ export function UploadDatasetModal({
               </ul>
             </div>
           )}
-        </div>
-
-        <div className="rounded-xl border border-border-default bg-surface-subtle p-3">
-          <label className="flex cursor-pointer items-center gap-2.5">
-            <input
-              type="checkbox"
-              checked={mergeOnUpload}
-              onChange={(e) => setMergeOnUpload(e.target.checked)}
-              className="rounded accent-brand-500"
-            />
-            <div>
-              <div className="text-xs font-bold text-ink-primary">
-                Auto-Run Smart Merge &amp; Deduplication
-              </div>
-              <div className="text-[10px] text-ink-muted">
-                Immediately harmonizes records and creates a consolidated
-                multi-database corpus
-              </div>
-            </div>
-          </label>
         </div>
 
         <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-3">

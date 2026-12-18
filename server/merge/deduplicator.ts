@@ -150,6 +150,7 @@ export class SmartMergeEngine {
     // Fast Direct Indexing Maps for Identifiers
     const doiMap = new Map<string, number>(); // doi -> index in mergedList
     const pmidMap = new Map<string, number>(); // pmid -> index in mergedList
+    const titleMap = new Map<string, number[]>(); // exact normalized title -> indices in mergedList
 
     // Blocks map: blockKey -> indices in mergedList
     const blocks = new Map<string, number[]>();
@@ -182,6 +183,29 @@ export class SmartMergeEngine {
           matchedIndex = candidateIdx;
           matchedRule = "EXACT_PMID";
           matchConfidence = 0.98;
+        }
+      }
+
+      // 2.5. Tier 2.5: Exact normalized title matching (handles author-format differences across DBs)
+      if (matchedIndex === -1 && normTitle && normTitle.length >= 25 && titleMap.has(normTitle)) {
+        const exactCandidates = titleMap.get(normTitle)!;
+        for (const candIdx of exactCandidates) {
+          const candidate = mergedList[candIdx];
+          // DOI SHIELD: Never merge if both have conflicting valid DOIs
+          if (normDoi && candidate.DOI && normDoi !== candidate.DOI) {
+            continue;
+          }
+          // Year check (respect allowYearTolerance)
+          if (doc.PY && candidate.PY) {
+            const maxDiff = this.options.allowYearTolerance ? 1 : 0;
+            if (Math.abs(doc.PY - candidate.PY) > maxDiff) {
+              continue;
+            }
+          }
+          matchedIndex = candIdx;
+          matchedRule = "JARO_WINKLER_FUZZY";
+          matchConfidence = 0.99;
+          break;
         }
       }
 
@@ -271,6 +295,10 @@ export class SmartMergeEngine {
 
         if (normDoi) doiMap.set(normDoi, newIndex);
         if (normPmid) pmidMap.set(normPmid, newIndex);
+        if (normTitle && normTitle.length >= 25) {
+          if (!titleMap.has(normTitle)) titleMap.set(normTitle, []);
+          titleMap.get(normTitle)!.push(newIndex);
+        }
 
         const blockKey = this.getBlockKey(canonical);
         if (!blocks.has(blockKey)) blocks.set(blockKey, []);

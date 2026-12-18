@@ -1,3 +1,4 @@
+import { extractAllCountriesFromText, extractDocumentCountries } from "../shared/network_utils";
 import { BibliometricDocument, ResultRecord } from "../src/types.js";
 
 export type NetworkType =
@@ -386,19 +387,7 @@ export class ScientometricNetworkEngine {
           }
         }
       } else if (type === "coupling_countries") {
-        // Extract country from doc or affiliations
-        const affils = (doc as any).affiliations || (doc as any).C1 || [];
-        const countries = new Set<string>();
-        if (Array.isArray(affils) && affils.length > 0) {
-          for (const aff of affils) {
-            const c = extractCountryFromText(String(aff));
-            if (c) countries.add(c);
-          }
-        } else if (doc.country) {
-          countries.add(doc.country);
-        }
-
-        const countryList = Array.from(countries);
+        const countryList = extractDocumentCountries(doc);
         countryList.forEach((c) => registerNode(c, year, cit, title));
 
         for (let i = 0; i < countryList.length; i++) {
@@ -970,20 +959,8 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
 }
 
 function extractCountryFromText(text: string): string {
-  if (!text) return "Global";
-  const commonCountries = [
-    "USA", "United States", "China", "United Kingdom", "UK", "Germany", "France", "Japan",
-    "Italy", "Canada", "Australia", "Spain", "Netherlands", "Switzerland", "Sweden",
-    "South Korea", "Iran", "India", "Brazil", "Russia", "Singapore", "Belgium", "Austria",
-    "Denmark", "Norway", "Finland", "Israel", "Poland", "Turkey", "Taiwan"
-  ];
-  for (const c of commonCountries) {
-    const regex = new RegExp(`\\b${c}\\b`, "i");
-    if (regex.test(text)) {
-      return c === "United States" ? "USA" : c === "United Kingdom" ? "UK" : c;
-    }
-  }
-  return "International";
+  const all = extractAllCountriesFromText(text);
+  return all[0] || "";
 }
 
 

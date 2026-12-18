@@ -219,6 +219,11 @@ export function ComparativeBenchmarkingStudio({ datasets }: Props) {
   const [hoveredEcdf, setHoveredEcdf] = useState<EcdfPoint | null>(null);
 
   const runBenchmark = async () => {
+    if (!datasets || datasets.length === 0 || !datasetIdA) {
+      setReport(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch("/api/benchmark/compare", {
@@ -238,8 +243,12 @@ export function ComparativeBenchmarkingStudio({ datasets }: Props) {
   };
 
   useEffect(() => {
+    if (!datasets || datasets.length === 0) {
+      setReport(null);
+      return;
+    }
     runBenchmark();
-  }, []);
+  }, [datasets]);
 
   const handleCopySummary = () => {
     if (!report) return;

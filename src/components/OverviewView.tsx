@@ -27,6 +27,8 @@ import {
   Check,
   RefreshCw,
   Search,
+  Lock,
+  Upload,
 } from "lucide-react";
 
 interface Props {
@@ -243,13 +245,7 @@ export function OverviewView({
       const topKeywords =
         keywordAnalysis?.result?.records
           ?.slice(0, 8)
-          .map((k) => k.name || k.keyword) || [
-          "CRISPR-Cas9",
-          "Gene Therapy",
-          "Base Editing",
-          "Off-target Cleavage",
-          "Therapeutic Delivery",
-        ];
+          .map((k) => k.name || k.keyword) || [];
 
       const res = await fetch("/api/ai/interpret", {
         method: "POST",
@@ -304,7 +300,7 @@ export function OverviewView({
     {
       num: "02",
       title: "Competitive Intelligence",
-      desc: "Position your institution against top regional and global peers.",
+      desc: "Position your research portfolio against leading institutional and global benchmarks.",
     },
     {
       num: "03",
@@ -454,7 +450,7 @@ export function OverviewView({
       id: "reports",
       title: "Reports & Exports",
       category: "delivery",
-      desc: "Bring your research intelligence into focus.",
+      desc: "Generate publication-ready analytical reports and structured tabular exports.",
       icon: <FileText className="h-4 w-4 text-brand-600" />,
       targetTab: "reports" as NavTab,
     },
@@ -473,265 +469,293 @@ export function OverviewView({
     return item.category === studioCategory;
   });
 
+  const hasDatasets = datasets.length > 0;
+
   return (
     <div className="space-y-6">
-      {/* Top Hero & Evidence Scope */}
-      <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-start">
+      {/* Top Hero & Workspace Scope */}
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
         <div>
-          <p className="text-[11px] font-bold tracking-wider text-brand-600 uppercase">
-            PORTFOLIO OVERVIEW
-          </p>
-          <h1 className="mt-1.5 text-3xl font-bold tracking-tight text-ink-primary sm:text-4xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold tracking-wider text-brand-600 uppercase">
+              RESEARCH WORKSPACE
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">
+              <Lock className="h-2.5 w-2.5 text-brand-600" />
+              <span>Private & Isolated</span>
+            </span>
+          </div>
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-ink-primary sm:text-3xl">
             Your research, in perspective.
           </h1>
-          <p className="mt-1.5 text-sm text-ink-muted">
+          <p className="mt-1 text-xs text-ink-muted sm:text-sm">
             {BRAND.name} {BRAND.shellDescriptor}
           </p>
         </div>
 
-        <div className="w-full max-w-sm shrink-0">
-          <label
-            htmlFor="active-corpus-select"
-            className="mb-1.5 block text-xs font-semibold text-ink-secondary"
-          >
-            Evidence scope
-          </label>
-          <Select
-            id="active-corpus-select"
-            value={selectedDatasetId}
-            onChange={(e) => { setSelectedDatasetId(e.target.value); onSelectDataset?.(e.target.value); }}
-            className="w-full rounded-xl border-border-default bg-surface-canvas text-xs font-semibold shadow-xs cursor-pointer"
-          >
-            <option value="">All datasets ({datasets.length})</option>
-            {datasets.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} ({d.record_count} records)
-              </option>
-            ))}
-          </Select>
-          <p className="mt-1.5 text-[11px] text-ink-muted">
-            {activeDataset
-              ? `Scoped to ${activeDataset.name}`
-              : "Consolidated Dataset Portfolio (All Datasets)"}
-          </p>
-        </div>
+        {hasDatasets && (
+          <div className="w-full max-w-xs shrink-0">
+            <label
+              htmlFor="active-corpus-select"
+              className="mb-1 block text-[11px] font-semibold text-ink-secondary"
+            >
+              Active corpus scope
+            </label>
+            <Select
+              id="active-corpus-select"
+              value={selectedDatasetId}
+              onChange={(e) => { setSelectedDatasetId(e.target.value); onSelectDataset?.(e.target.value); }}
+              className="w-full rounded-xl border-border-default bg-surface-canvas text-xs font-semibold shadow-xs cursor-pointer"
+            >
+              <option value="">All workspace corpora ({datasets.length})</option>
+              {datasets.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.record_count} records)
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
       </div>
 
-      {/* 4 KPI Cards */}
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card padding="md" className="rounded-2xl border-border-default bg-surface-canvas">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-ink-muted">Publication Volume</span>
-            <span className="rounded-lg bg-brand-50 p-1.5 text-brand-600">
-              <FileText className="h-4 w-4" />
-            </span>
-          </div>
-          <div className="mt-3 text-3xl font-bold tracking-tight text-ink-primary tabular-metrics">
-            {loading ? "..." : activeDocCount.toLocaleString()}
-          </div>
-          <div className="mt-1 text-xs text-ink-muted">Indexed Publications</div>
-          <div className="mt-3 flex items-center justify-between border-t border-border-subtle pt-2.5 text-[11px]">
-            <span className="text-ink-muted">
-              Datasets: {activeDataset ? 1 : datasets.length}
-            </span>
-            <span className="font-semibold text-brand-600">
-              Bibliographic Metadata Active
-            </span>
-          </div>
-        </Card>
-
-        <Card padding="md" className="rounded-2xl border-border-default bg-surface-canvas">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-ink-muted">Citation Velocity</span>
-            <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700">
-              <Quote className="h-4 w-4" />
-            </span>
-          </div>
-          <div className="mt-3 text-3xl font-bold tracking-tight text-ink-primary tabular-metrics">
-            {loading ? "..." : citationStats.totalCitations.toLocaleString()}
-          </div>
-          <div className="mt-1 text-xs text-ink-muted">Total Citations</div>
-          <div className="mt-3 flex items-center justify-between border-t border-border-subtle pt-2.5 text-[11px]">
-            <span className="text-ink-muted">
-              CPP: {citationStats.avgPerDoc} citations/publication
-            </span>
-            <span className="font-semibold text-emerald-700">Corpus Citation Metrics</span>
-          </div>
-        </Card>
-
-        <Card padding="md" className="rounded-2xl border-border-default bg-surface-canvas">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-ink-muted">Scholarly Reach</span>
-            <span className="rounded-lg bg-sky-50 p-1.5 text-sky-700">
-              <Users className="h-4 w-4" />
-            </span>
-          </div>
-          <div className="mt-3 text-3xl font-bold tracking-tight text-ink-primary tabular-metrics">
-            {loading ? "..." : authorStats.uniqueAuthors.toLocaleString()}
-          </div>
-          <div className="mt-1 text-xs text-ink-muted">Unique Authors</div>
-          <div className="mt-3 flex items-center justify-between border-t border-border-subtle pt-2.5 text-[11px]">
-            <span className="text-ink-muted">Co-Authorship Ratio</span>
-            <span className="font-semibold text-brand-600">
-              {authorStats.collabRatio} authors/publication
-            </span>
-          </div>
-        </Card>
-
-        <Card padding="md" className="rounded-2xl border-border-default bg-surface-canvas">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-ink-muted">Temporal Horizon</span>
-            <span className="rounded-lg bg-amber-50 p-1.5 text-amber-700">
-              <TrendingUp className="h-4 w-4" />
-            </span>
-          </div>
-          <div className="mt-3 text-3xl font-bold tracking-tight text-ink-primary tabular-metrics">
-            {yearStats.minYear}–{yearStats.maxYear}
-          </div>
-          <div className="mt-1 text-xs text-ink-muted">Active Span</div>
-          <div className="mt-3 flex items-center justify-between border-t border-border-subtle pt-2.5 text-[11px]">
-            <span className="text-ink-muted">
-              Peak: {yearStats.peakYear} ({yearStats.peakCount} publications)
-            </span>
-            <span className="font-semibold text-amber-700">CAGR {yearStats.cagr}</span>
-          </div>
-        </Card>
-      </section>
-
-      {/* Navy AI Research Assistance Banner */}
-      <section className="rounded-2xl bg-[#102849] p-6 text-white shadow-card">
-        <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
-          <div className="space-y-4 lg:col-span-7">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-sky-200 uppercase">
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>AI-ASSISTED INTERPRETATION</span>
+      {/* Focused Onboarding State when Workspace is Empty */}
+      {!loading && !hasDatasets ? (
+        <section className="rounded-2xl border border-slate-200 bg-white p-8 shadow-xs">
+          <div className="mx-auto max-w-2xl text-center">
+            <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-brand-50 text-brand-600">
+              <Layers className="h-5 w-5" />
             </div>
-
-            <div>
-              <h2 className="text-2xl font-bold tracking-tight text-white">
-                Executive Research Intelligence Synthesis
-              </h2>
-              <p className="mt-1.5 text-sm text-slate-200">
-                AI-assisted interpretation of research frontiers, author collaboration hubs, and citation momentum.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
+            <h2 className="mt-4 text-xl font-bold tracking-tight text-ink-primary">
+              Start your research corpus
+            </h2>
+            <p className="mt-2 text-xs leading-5 text-ink-muted sm:text-sm">
+              Your personal workspace is ready and completely isolated. Import bibliographic records from Web of Science, Scopus, PubMed, OpenAlex, Dimensions, or Lens.org to activate all analytical studios.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <Button
                 type="button"
-                onClick={handleGenerateAiBrief}
-                disabled={isAiGenerating}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-semibold text-[#102849] shadow-xs transition-colors hover:bg-slate-100 disabled:opacity-60"
+                variant="primary"
+                onClick={() => onNavigateTab("corpus-pipeline")}
+                className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-semibold"
               >
-                {isAiGenerating ? (
-                  <>
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                    <span>Generating Brief...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>
-                      {aiBrief ? "Regenerate Research Corpus Brief" : "Generate Research Corpus Brief"}
-                    </span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </>
-                )}
-              </button>
+                <Upload className="h-4 w-4" />
+                <span>Upload Bibliographic Files</span>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => onNavigateTab("openalex")}
+                className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-semibold"
+              >
+                <Search className="h-4 w-4" />
+                <span>Search OpenAlex Live</span>
+              </Button>
+            </div>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 border-t border-slate-100 pt-4 text-[11px] text-ink-muted">
+              <span>Supported: WoS {"\u00B7"} Scopus {"\u00B7"} PubMed {"\u00B7"} RIS {"\u00B7"} BibTeX {"\u00B7"} CSV</span>
+              <span>ORCID Auto-Sync Ready</span>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* 4 KPI Cards (Shown only when workspace has datasets) */}
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Card padding="md" className="rounded-2xl border-border-default bg-surface-canvas">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-ink-muted">Publication Volume</span>
+                <span className="rounded-lg bg-brand-50 p-1.5 text-brand-600">
+                  <FileText className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-3 text-3xl font-bold tracking-tight text-ink-primary tabular-metrics">
+                {loading ? "..." : activeDocCount.toLocaleString()}
+              </div>
+              <div className="mt-1 text-xs text-ink-muted">Indexed Publications</div>
+              <div className="mt-3 flex items-center justify-between border-t border-border-subtle pt-2.5 text-[11px]">
+                <span className="text-ink-muted">
+                  Corpora: {activeDataset ? 1 : datasets.length}
+                </span>
+                <span className="font-semibold text-brand-600">Active</span>
+              </div>
+            </Card>
 
-              {aiBrief && (
-                <button
-                  type="button"
-                  onClick={handleCopyBrief}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
-                >
-                  {copiedBrief ? (
-                    <>
-                      <Check className="h-3.5 w-3.5" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      <span>Copy Brief</span>
-                    </>
+            <Card padding="md" className="rounded-2xl border-border-default bg-surface-canvas">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-ink-muted">Citation Impact</span>
+                <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700">
+                  <Quote className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-3 text-3xl font-bold tracking-tight text-ink-primary tabular-metrics">
+                {loading ? "..." : citationStats.totalCitations.toLocaleString()}
+              </div>
+              <div className="mt-1 text-xs text-ink-muted">Total Citations</div>
+              <div className="mt-3 flex items-center justify-between border-t border-border-subtle pt-2.5 text-[11px]">
+                <span className="text-ink-muted">Mean CPP</span>
+                <span className="font-semibold text-emerald-700">{citationStats.avgPerDoc} / paper</span>
+              </div>
+            </Card>
+
+            <Card padding="md" className="rounded-2xl border-border-default bg-surface-canvas">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-ink-muted">Scholarly Reach</span>
+                <span className="rounded-lg bg-sky-50 p-1.5 text-sky-700">
+                  <Users className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-3 text-3xl font-bold tracking-tight text-ink-primary tabular-metrics">
+                {loading ? "..." : authorStats.uniqueAuthors.toLocaleString()}
+              </div>
+              <div className="mt-1 text-xs text-ink-muted">Unique Authors</div>
+              <div className="mt-3 flex items-center justify-between border-t border-border-subtle pt-2.5 text-[11px]">
+                <span className="text-ink-muted">Co-Authorship</span>
+                <span className="font-semibold text-brand-600">{authorStats.collabRatio} / paper</span>
+              </div>
+            </Card>
+
+            <Card padding="md" className="rounded-2xl border-border-default bg-surface-canvas">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-ink-muted">Temporal Horizon</span>
+                <span className="rounded-lg bg-amber-50 p-1.5 text-amber-700">
+                  <TrendingUp className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="mt-3 text-3xl font-bold tracking-tight text-ink-primary tabular-metrics">
+                {yearStats.minYear > 0 && yearStats.maxYear > 0
+                  ? `${yearStats.minYear}\u2013${yearStats.maxYear}`
+                  : "\u2014"}
+              </div>
+              <div className="mt-1 text-xs text-ink-muted">Publication Span</div>
+              <div className="mt-3 flex items-center justify-between border-t border-border-subtle pt-2.5 text-[11px]">
+                <span className="text-ink-muted">
+                  {yearStats.peakYear > 0 ? `Peak: ${yearStats.peakYear} (${yearStats.peakCount})` : "Peak: \u2014"}
+                </span>
+                <span className="font-semibold text-amber-700">CAGR {yearStats.cagr}</span>
+              </div>
+            </Card>
+          </section>
+
+          {/* Navy AI Research Assistance Banner */}
+          <section className="rounded-2xl bg-[#102849] p-6 text-white shadow-card">
+            <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
+              <div className="space-y-4 lg:col-span-7">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-sky-200 uppercase">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>AI-ASSISTED INTERPRETATION</span>
+                </div>
+
+                <div>
+                  <h2 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
+                    Executive Research Intelligence Synthesis
+                  </h2>
+                  <p className="mt-1.5 text-xs leading-5 text-slate-200 sm:text-sm">
+                    Generate a structured narrative brief covering research frontiers, collaboration hubs, and citation momentum.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleGenerateAiBrief}
+                    disabled={isAiGenerating}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-semibold text-[#102849] shadow-xs transition-colors hover:bg-slate-100 disabled:opacity-60"
+                  >
+                    {isAiGenerating ? (
+                      <>
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                        <span>Generating Brief...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          {aiBrief ? "Regenerate Corpus Brief" : "Generate Corpus Brief"}
+                        </span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </>
+                    )}
+                  </button>
+
+                  {aiBrief && (
+                    <button
+                      type="button"
+                      onClick={handleCopyBrief}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                    >
+                      {copiedBrief ? (
+                        <>
+                          <Check className="h-3.5 w-3.5" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>Copy Brief</span>
+                        </>
+                      )}
+                    </button>
                   )}
-                </button>
-              )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-[#173661] p-5 lg:col-span-5">
+                <div className="text-sm font-semibold text-white">
+                  Turn evidence into direction
+                </div>
+                <ul className="mt-3 space-y-2 text-xs text-slate-200">
+                  <li className="flex items-center gap-2">
+                    <Check className="h-3.5 w-3.5 text-sky-300" />
+                    <span>High-level strategic takeaways</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-3.5 w-3.5 text-sky-300" />
+                    <span>Emerging research clusters</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <Check className="h-3.5 w-3.5 text-sky-300" />
+                    <span>Breakthrough velocity markers</span>
+                  </li>
+                </ul>
+                <div className="mt-4 border-t border-white/10 pt-3 text-[11px] text-slate-300">
+                  SciAI Synthesis Engine {"\u00B7"} Deterministic Grounding
+                </div>
+              </div>
             </div>
-          </div>
 
-          <div className="rounded-xl border border-white/10 bg-[#173661] p-5 lg:col-span-5">
-            <div className="text-sm font-semibold text-white">
-              Turn evidence into direction
-            </div>
-            <ul className="mt-3 space-y-2 text-xs text-slate-200">
-              <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-sky-300" />
-                <span>High-level strategic takeaways</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-sky-300" />
-                <span>Emerging research clusters</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="h-3.5 w-3.5 text-sky-300" />
-                <span>Breakthrough velocity markers</span>
-              </li>
-            </ul>
-            <div className="mt-4 border-t border-white/10 pt-3 text-[11px] text-slate-300">
-              Ready when you are ? AI-Assisted Synthesis Engine
-            </div>
-          </div>
-        </div>
+            {aiBriefError && (
+              <div className="mt-4">
+                <AlertBanner tone="warning">{aiBriefError}</AlertBanner>
+              </div>
+            )}
 
-        {aiBriefError && (
-          <div className="mt-4">
-            <AlertBanner tone="warning">{aiBriefError}</AlertBanner>
-          </div>
-        )}
+            {aiBriefIsPartial && aiBrief && (
+              <div className="mt-4">
+                <AlertBanner tone="info">Partial synthesis returned; verify deterministic tables for full completeness.</AlertBanner>
+              </div>
+            )}
 
-        {aiBriefIsPartial && aiBrief && (
-          <div className="mt-4">
-            <AlertBanner tone="info">Partial synthesis returned; verify deterministic tables for full completeness.</AlertBanner>
-          </div>
-        )}
-
-        {aiBrief && (
-          <div className="mt-4 rounded-xl border border-white/15 bg-white/95 p-4 text-xs leading-6 text-ink-primary">
-            <div className="whitespace-pre-wrap">{aiBrief}</div>
-          </div>
-        )}
-      </section>
-
-      {/* From evidence to decisions (4 numbered pillars) */}
-      <section className="space-y-4 pt-1">
-        <h2 className="text-lg font-bold tracking-tight text-ink-primary">
-          From evidence to decisions
-        </h2>
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-          {decisionPillars.map((p) => (
-            <div key={p.num} className="border-t border-border-default pt-3">
-              <div className="text-xs font-semibold text-brand-600">{p.num}</div>
-              <div className="mt-1 text-sm font-bold text-ink-primary">{p.title}</div>
-              <p className="mt-1 text-xs leading-5 text-ink-muted">{p.desc}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+            {aiBrief && (
+              <div className="mt-4 rounded-xl border border-white/15 bg-white/95 p-4 text-xs leading-6 text-ink-primary">
+                <div className="whitespace-pre-wrap">{aiBrief}</div>
+              </div>
+            )}
+          </section>
+        </>
+      )}
 
       {/* Studio Directory / SciAI Capability Guide */}
       <section className="rounded-2xl border border-border-default bg-surface-canvas p-6 shadow-xs">
         <div className="text-[11px] font-bold tracking-wider text-brand-600 uppercase">
           STUDIO DIRECTORY
         </div>
-        <h2 className="mt-1 text-2xl font-bold tracking-tight text-ink-primary">
-          SciAI Capability Guide
+        <h2 className="mt-1 text-xl font-bold tracking-tight text-ink-primary">
+          Analytical Studios & Connectors
         </h2>
         <p className="mt-1 text-xs text-ink-muted">
-          A practical map of the software modules, what each capability measures, where it launches, and the main methodological limitation to consider before interpreting the result.
+          Launch specialized bibliometric modules, network modeling engines, and reporting workflows.
         </p>
 
-        <div className="mt-5 flex flex-wrap gap-2 border-b border-border-subtle pb-4">
+        <div className="mt-4 flex flex-wrap gap-1.5 border-b border-border-subtle pb-4">
           {capabilityCategoryTabs.map((tab) => {
             const active = studioCategory === tab.id;
             return (
@@ -780,4 +804,3 @@ export function OverviewView({
     </div>
   );
 }
-

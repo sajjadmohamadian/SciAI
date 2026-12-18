@@ -303,7 +303,55 @@ export function parseWoS(text: string): BibliometricDocument[] {
       ...(fields["DE"] ? fields["DE"].flatMap(splitKeywords) : []),
       ...(fields["ID"] ? fields["ID"].flatMap(splitKeywords) : []),
     ];
-    const country = fields["C1"] ? extractCountry(fields["C1"].join(" ")) : "Global";
+    const c1Lines = fields["C1"] ? fields["C1"].filter(Boolean) : [];
+    const c1Text = c1Lines.join("; ");
+    const countryMatches = new Set<string>();
+    const countryPatterns: Array<[RegExp, string]> = [
+      [/\b(usa|united states|u\.s\.a\.)\b/i, "USA"],
+      [/\b(peoples r china|china|p\.r\. china|prc)\b/i, "China"],
+      [/\b(united kingdom|england|scotland|wales|northern ireland|uk)\b/i, "UK"],
+      [/\bgermany\b/i, "Germany"],
+      [/\bfrance\b/i, "France"],
+      [/\bjapan\b/i, "Japan"],
+      [/\bitaly\b/i, "Italy"],
+      [/\bcanada\b/i, "Canada"],
+      [/\baustralia\b/i, "Australia"],
+      [/\bspain\b/i, "Spain"],
+      [/\bnetherlands\b/i, "Netherlands"],
+      [/\bswitzerland\b/i, "Switzerland"],
+      [/\bsweden\b/i, "Sweden"],
+      [/\b(south korea|korea)\b/i, "South Korea"],
+      [/\biran\b/i, "Iran"],
+      [/\bindia\b/i, "India"],
+      [/\bbrazil\b/i, "Brazil"],
+      [/\brussia\b/i, "Russia"],
+      [/\bsingapore\b/i, "Singapore"],
+      [/\bbelgium\b/i, "Belgium"],
+      [/\baustria\b/i, "Austria"],
+      [/\bdenmark\b/i, "Denmark"],
+      [/\bnorway\b/i, "Norway"],
+      [/\bfinland\b/i, "Finland"],
+      [/\bisrael\b/i, "Israel"],
+      [/\bpoland\b/i, "Poland"],
+      [/\b(turkey|turkiye)\b/i, "Turkey"],
+      [/\btaiwan\b/i, "Taiwan"],
+      [/\bportugal\b/i, "Portugal"],
+      [/\bgreece\b/i, "Greece"],
+      [/\bireland\b/i, "Ireland"],
+      [/\bnew zealand\b/i, "New Zealand"],
+      [/\bmalaysia\b/i, "Malaysia"],
+      [/\bsaudi arabia\b/i, "Saudi Arabia"],
+      [/\begypt\b/i, "Egypt"],
+      [/\bpakistan\b/i, "Pakistan"],
+      [/\bmexico\b/i, "Mexico"],
+      [/\bsouth africa\b/i, "South Africa"],
+      [/\bhong kong\b/i, "Hong Kong"],
+    ];
+    for (const [rx, label] of countryPatterns) {
+      if (rx.test(c1Text)) countryMatches.add(label);
+    }
+    const countries = Array.from(countryMatches);
+    const country = countries[0] || (c1Text ? extractCountry(c1Text) : "Global");
 
     docs.push({
       id: `wos-${idx + 1}`,
@@ -316,7 +364,9 @@ export function parseWoS(text: string): BibliometricDocument[] {
       abstract: fields["AB"]?.join(" "),
       doi: fields["DI"]?.[0],
       country,
-    });
+      ...(countries.length > 0 ? { countries } : {}),
+      ...(c1Lines.length > 0 ? { affiliations: c1Lines } : {}),
+    } as BibliometricDocument);
   }
 
   return docs;

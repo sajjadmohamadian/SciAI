@@ -85,6 +85,49 @@ export function FrontierDetectionStudio({
 
   // Copy feedback
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [enrichingCitations, setEnrichingCitations] = useState<boolean>(false);
+  const [enrichStatus, setEnrichStatus] = useState<string | null>(null);
+  const [enrichReloadTick, setEnrichReloadTick] = useState<number>(0);
+
+  const citationCoverage = (
+    data as {
+      citationCoverage?: {
+        totalDocs: number;
+        withAnnualCitations: number;
+        eligibleForEnrichment: number;
+      };
+    } | null
+  )?.citationCoverage;
+
+  const handleEnrichAnnualCitations = async () => {
+    setEnrichingCitations(true);
+    setEnrichStatus(null);
+    try {
+      const res = await fetch("/api/frontier/enrich-citations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dataset_id: selectedDsId || activeDatasetId,
+          minSleepYears,
+          maxPapers: 200,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json?.error || "OpenAlex enrichment failed");
+      }
+      setEnrichStatus(
+        `Enriched ${json.enrichedCount} papers from OpenAlex (queried ${json.queriedDois} eligible DOIs). Total with annual series: ${json.totalWithAnnualCitations}.`,
+      );
+      setEnrichReloadTick((v) => v + 1);
+    } catch (err: unknown) {
+      setEnrichStatus(
+        err instanceof Error ? `Error: ${err.message}` : "Error: Failed to contact OpenAlex API",
+      );
+    } finally {
+      setEnrichingCitations(false);
+    }
+  };
 
   // Fetch Frontier Detection Data
   const fetchData = async () => {
@@ -131,7 +174,7 @@ export function FrontierDetectionStudio({
 
   useEffect(() => {
     fetchData();
-  }, [selectedDsId]);
+  }, [selectedDsId, enrichReloadTick]);
 
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -543,7 +586,10 @@ export function FrontierDetectionStudio({
             .
           </div>
 
-          {/* Controls Bar */}
+          
+
+          
+                    {/* Controls Bar */}
           <Card
             padding="sm"
             className="flex flex-wrap items-center justify-between gap-4"
@@ -683,14 +729,23 @@ export function FrontierDetectionStudio({
                   </div>
                   <div className="col-span-1 text-center">Burst Weight</div>
                   <div className="col-span-7 flex justify-between px-2">
-                    {timeSpan.years.map((y) => (
-                      <span
-                        key={y}
-                        className="tabular-metrics w-8 text-center font-bold"
-                      >
-                        {y}
-                      </span>
-                    ))}
+                    {timeSpan.years.map((y, idx) => {
+                        const total = timeSpan.years.length;
+                        const step = total > 12 ? Math.ceil(total / 10) : 1;
+                        const showLabel =
+                          step === 1 ||
+                          idx === 0 ||
+                          idx === total - 1 ||
+                          (idx % step === 0 && total - 1 - idx >= Math.ceil(step / 2));
+                        return (
+                          <span
+                            key={y}
+                            className="tabular-metrics min-w-0 flex-1 whitespace-nowrap text-center text-[10px] font-bold"
+                          >
+                            {showLabel ? y : ""}
+                          </span>
+                        );
+                      })}
                   </div>
                 </div>
 
@@ -999,6 +1054,33 @@ export function FrontierDetectionStudio({
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* Annual Citation Coverage & OpenAlex Enrichment Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-default bg-surface-canvas p-3.5 shadow-card">
+            <div className="space-y-0.5 text-xs">
+              <div className="font-bold text-ink-primary">
+                Annual Citation Series Coverage (Required for Sleeping Beauties)
+              </div>
+              <div className="text-ink-muted">
+                {citationCoverage
+                  ? `${citationCoverage.withAnnualCitations} of ${citationCoverage.totalDocs} documents have year-by-year citations. ${citationCoverage.eligibleForEnrichment} older cited papers with DOI can be enriched from OpenAlex.`
+                  : "Standard WoS/Scopus exports contain total citations only. Use OpenAlex to fetch year-by-year citation counts by DOI."}
+              </div>
+              {enrichStatus && (
+                <div className="pt-1 font-semibold text-brand-700">{enrichStatus}</div>
+              )}
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleEnrichAnnualCitations}
+              disabled={enrichingCitations || (citationCoverage ? citationCoverage.eligibleForEnrichment === 0 : false)}
+            >
+              {enrichingCitations
+                ? "Fetching OpenAlex..."
+                : "Enrich Annual Citations (OpenAlex)"}
+            </Button>
           </div>
 
           {/* Controls Bar */}

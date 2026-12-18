@@ -68,6 +68,7 @@ export interface ThematicEvolutionOutput {
     sharedKeywords: string[];
     trajectory: string;
   }>;
+  availableKeywords?: Array<{ keyword: string; count: number }>;
 }
 
 export interface SlicingOptions {
@@ -77,6 +78,8 @@ export interface SlicingOptions {
   minKeywordFreq?: number;
   inclusionThreshold?: number;
   maxThemesPerSlice?: number;
+  synonymMap?: Record<string, string>;
+  stopKeywords?: string[];
 }
 
 /**
@@ -94,6 +97,8 @@ export function computeThematicEvolution(
     minKeywordFreq = 1,
     inclusionThreshold = 0.12,
     maxThemesPerSlice = 5,
+    synonymMap,
+    stopKeywords,
   } = options;
 
   const validDocs = docs
@@ -122,6 +127,46 @@ export function computeThematicEvolution(
       transitionMatrix: [],
     };
   }
+
+  
+  const normalizedSynonymMap = new Map<string, string>();
+  if (synonymMap && typeof synonymMap === "object") {
+    for (const [k, v] of Object.entries(synonymMap)) {
+      const key = String(k || "").trim().toLowerCase();
+      const val = String(v || "").trim().toLowerCase();
+      if (key && val) normalizedSynonymMap.set(key, val);
+    }
+  }
+  const stopSet = new Set<string>(
+    Array.isArray(stopKeywords)
+      ? stopKeywords.map((s) => String(s || "").trim().toLowerCase()).filter(Boolean)
+      : []
+  );
+  const normalizeKeywordList = (kws: string[] | undefined): string[] => {
+    const out = new Set<string>();
+    for (const rawKw of kws || []) {
+      const cleaned = String(rawKw || "").trim().toLowerCase();
+      if (cleaned.length <= 1) continue;
+      const mapped = normalizedSynonymMap.get(cleaned) || cleaned;
+      if (!mapped || mapped.length <= 1 || stopSet.has(mapped)) continue;
+      out.add(mapped);
+    }
+    return Array.from(out);
+  };
+
+  const rawKwFreqMap = new Map<string, number>();
+  for (const d of validDocs) {
+    const uniqueDocKws = new Set(
+      (d.keywords || []).map((kw) => String(kw || "").trim().toLowerCase()).filter((k) => k.length > 1)
+    );
+    for (const k of uniqueDocKws) {
+      rawKwFreqMap.set(k, (rawKwFreqMap.get(k) || 0) + 1);
+    }
+  }
+  const availableKeywords = Array.from(rawKwFreqMap.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 200)
+    .map(([keyword, count]) => ({ keyword, count }));
 
   const minYear = validDocs[0].year;
   const maxYear = validDocs[validDocs.length - 1].year;
@@ -251,7 +296,7 @@ export function computeThematicEvolution(
     const kwFreq: Record<string, number> = {};
     for (const d of periodDocs) {
       const uniqueDocKws = new Set(
-        (d.keywords || []).map((kw) => kw.trim().toLowerCase()).filter((k) => k.length > 1)
+        normalizeKeywordList(d.keywords)
       );
       for (const cleaned of uniqueDocKws) {
         kwFreq[cleaned] = (kwFreq[cleaned] || 0) + 1;
@@ -281,7 +326,7 @@ export function computeThematicEvolution(
 
     for (const d of periodDocs) {
       const docKws = Array.from(
-        new Set((d.keywords || []).map((k) => k.trim().toLowerCase()).filter((k) => activeSet.has(k)))
+        new Set(normalizeKeywordList(d.keywords).filter((k) => activeSet.has(k)))
       );
       for (let i = 0; i < docKws.length; i++) {
         for (let j = i + 1; j < docKws.length; j++) {
@@ -379,7 +424,7 @@ export function computeThematicEvolution(
       const centrality = Number((externalStrength * 10).toFixed(3));
 
       const matchingDocs = periodDocs.filter((d) =>
-        (d.keywords || []).some((k) => cSet.has(k.trim().toLowerCase()))
+        normalizeKeywordList(d.keywords).some((k) => cSet.has(k))
       );
       const totalCitations = matchingDocs.reduce((sum, d) => sum + (d.citations || 0), 0);
 
@@ -616,6 +661,7 @@ export function computeThematicEvolution(
     periods: periodsData,
     nodes: allNodes,
     links: allLinks,
+    availableKeywords,
     summary: {
       totalPeriods: periodsData.length,
       totalThemes: allNodes.length,

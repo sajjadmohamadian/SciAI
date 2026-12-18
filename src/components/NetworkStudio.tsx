@@ -1,3 +1,4 @@
+import { NETWORK_TYPOLOGIES, NETWORK_TYPOLOGY_GROUPS, extractAllCountriesFromText, extractDocumentCountries } from "../../shared/network_utils";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import * as d3 from "d3";
 import {
@@ -46,28 +47,7 @@ export interface NetworkConfigItem {
   shortLabel: string;
 }
 
-export const ALL_16_NETWORKS: NetworkConfigItem[] = [
-  { id: "citation_documents", label: "Direct Citation (Documents)", group: "1. Direct Citation Networks (4 Levels)", shortLabel: "Citation Docs" },
-  { id: "citation_authors", label: "Direct Citation (Authors)", group: "1. Direct Citation Networks (4 Levels)", shortLabel: "Citation Authors" },
-  { id: "citation_institutions", label: "Direct Citation (Universities / Institutions)", group: "1. Direct Citation Networks (4 Levels)", shortLabel: "Citation Institutions" },
-  { id: "citation_countries", label: "Direct Citation (Countries)", group: "1. Direct Citation Networks (4 Levels)", shortLabel: "Citation Countries" },
-
-  { id: "co_citation_references", label: "Co-Citation (Cited References)", group: "2. Co-Citation Analysis", shortLabel: "Co-Citation Refs" },
-  { id: "co_citation_authors", label: "Co-Citation (Cited Authors)", group: "2. Co-Citation Analysis", shortLabel: "Co-Citation Authors" },
-  { id: "co_citation_institutions", label: "Co-Citation (Cited Institutions)", group: "2. Co-Citation Analysis", shortLabel: "Co-Citation Institutions" },
-  { id: "co_citation_countries", label: "Co-Citation (Cited Countries)", group: "2. Co-Citation Analysis", shortLabel: "Co-Citation Countries" },
-
-  { id: "coupling_documents", label: "Bibliographic Coupling (Documents)", group: "3. Bibliographic Coupling", shortLabel: "Coupling Docs" },
-  { id: "coupling_authors", label: "Bibliographic Coupling (Authors)", group: "3. Bibliographic Coupling", shortLabel: "Coupling Authors" },
-  { id: "coupling_institutions", label: "Bibliographic Coupling (Institutions)", group: "3. Bibliographic Coupling", shortLabel: "Coupling Institutions" },
-  { id: "coupling_countries", label: "Bibliographic Coupling (Countries)", group: "3. Bibliographic Coupling", shortLabel: "Coupling Countries" },
-
-  { id: "co_authorship_authors", label: "Co-authorship (Authors)", group: "4. Co-Authorship Collaboration", shortLabel: "Co-Author Authors" },
-  { id: "co_authorship_institutions", label: "Co-authorship (Institutions)", group: "4. Co-Authorship Collaboration", shortLabel: "Co-Author Institutions" },
-  { id: "co_authorship_countries", label: "Co-authorship (Countries)", group: "4. Co-Authorship Collaboration", shortLabel: "Co-Author Countries" },
-
-  { id: "co_occurrence_keywords", label: "Keyword Co-occurrence (Descriptor Map)", group: "5. Thematic Term Co-occurrence", shortLabel: "Keyword Co-occurrence" },
-];
+export const ALL_16_NETWORKS: NetworkConfigItem[] = NETWORK_TYPOLOGIES;
 
 export type NormalizationMethod =
   | "association_strength"
@@ -177,25 +157,7 @@ export function computeNetworkData(
     "#548CB8", "#14B8A6", "#F59E0B"
   ];
 
-  const extractCountries = (raw: any): string[] => {
-    if (!raw) return [];
-    const text = Array.isArray(raw) ? raw.join(" ") : String(raw);
-    const countryList = [
-      "USA", "United States", "China", "United Kingdom", "UK", "Germany", "Iran",
-      "Canada", "France", "Japan", "Australia", "Italy", "Spain", "India",
-      "Netherlands", "Brazil", "South Korea", "Switzerland", "Sweden", "Turkey",
-      "Russia", "Poland", "Belgium", "Taiwan", "Austria", "Denmark", "Norway"
-    ];
-    const found: string[] = [];
-    const textLower = text.toLowerCase();
-    countryList.forEach((c) => {
-      if (textLower.includes(c.toLowerCase())) {
-        const norm = c === "United States" ? "USA" : c === "United Kingdom" ? "UK" : c;
-        if (!found.includes(norm)) found.push(norm);
-      }
-    });
-    return found;
-  };
+  const extractCountries = (raw: any): string[] => extractAllCountriesFromText(raw);
 
   const extractInstitutions = (raw: any): string[] => {
     if (!raw) return [];
@@ -251,7 +213,7 @@ export function computeNetworkData(
       category === "coupling_countries" ||
       category === "co_citation_countries"
     ) {
-      entities = extractCountries(doc.country || doc.countries || doc.affiliations || doc.C1);
+      entities = extractDocumentCountries(doc);
     } else if (category === "co_citation_references") {
       const rawCR = doc.references || doc.CR || "";
       if (Array.isArray(rawCR)) {
@@ -316,26 +278,6 @@ export function computeNetworkData(
           linkMap.set(key, (linkMap.get(key) || 0) + shared);
         }
       }
-    }
-  }
-
-  if (nodeMap.size === 0) {
-    const presets: Record<string, string[]> = {
-      citation_authors: ["Smith J.", "Zhang L.", "Kumar A.", "Müller K.", "Mohamadian S.", "Brown R.", "Li W.", "Garcia M.", "Wang Y."],
-      citation_documents: ["Deep Residual Learning (2016)", "Attention Is All You Need (2017)", "BERT: Pre-training of Deep (2018)", "Adam: A Method for Stochastic (2014)", "Bibliometrix R Package (2017)"],
-      citation_institutions: ["Harvard Univ", "Tsinghua Univ", "Univ of Oxford", "Tehran Univ", "Stanford Univ", "MIT", "Max Planck Inst", "Univ of Cambridge"],
-      citation_countries: ["USA", "China", "United Kingdom", "Germany", "Iran", "Canada", "Japan", "Australia", "France", "Italy"],
-      co_occurrence_keywords: ["machine learning", "deep learning", "bibliometrics", "scientometrics", "social networks", "clustering", "citation analysis"],
-    };
-
-    const fallbackList = presets[category] || presets.citation_authors;
-    fallbackList.forEach((name, idx) => {
-      nodeMap.set(name, { count: (fallbackList.length - idx) * 3 + 2, yearSum: 2021 * 5, citSum: (idx + 1) * 30 });
-    });
-
-    for (let i = 0; i < fallbackList.length - 1; i++) {
-      linkMap.set(`${fallbackList[i]}|||${fallbackList[i + 1]}`, 3);
-      if (i + 2 < fallbackList.length) linkMap.set(`${fallbackList[i]}|||${fallbackList[i + 2]}`, 2);
     }
   }
 
@@ -768,6 +710,7 @@ export function NetworkStudio({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedClusterFilter, setSelectedClusterFilter] = useState<number | "all">("all");
   const [showAllLabels, setShowAllLabels] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const simulationRef = useRef<d3.Simulation<NetworkNode, NetworkLink> | null>(null);
@@ -1268,13 +1211,41 @@ export function NetworkStudio({
   }, [networkReport, overlayMetric]);
 
   useEffect(() => {
-    if (!svgRef.current || activeStudioTab !== "visualization") return;
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    return () => document.removeEventListener("fullscreenchange", handleFsChange);
+  }, []);
+
+  useEffect(() => {
+    if (!svgRef.current || !zoomBehaviorRef.current) return;
+    const recenter = () => {
+      if (!svgRef.current || !zoomBehaviorRef.current) return;
+      const w = svgRef.current.clientWidth || containerRef.current?.clientWidth || 800;
+      const h = svgRef.current.clientHeight || (isFullscreen ? window.innerHeight - 60 : 560);
+      const scale = isFullscreen ? 1.1 : 0.85;
+      d3.select(svgRef.current)
+        .transition()
+        .duration(220)
+        .call(zoomBehaviorRef.current.transform, d3.zoomIdentity.translate(w / 2, h / 2).scale(scale));
+    };
+    const timer = window.setTimeout(recenter, 80);
+    window.addEventListener("resize", recenter);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", recenter);
+    };
+  }, [isFullscreen]);
+
+  useEffect(() => {
+    if (!svgRef.current || activeStudioTab === "comparative") return;
 
     const svg = d3.select(svgRef.current);
     svg.selectAll("*").remove();
 
-    const width = containerRef.current?.clientWidth || 800;
-    const height = 560;
+    const width = svgRef.current.clientWidth || containerRef.current?.clientWidth || 800;
+    const height = svgRef.current.clientHeight || 560;
 
     const g = svg.append("g").attr("class", "main-network-group");
 
@@ -1616,22 +1587,38 @@ export function NetworkStudio({
       </div>
 
             {/* Dedicated Studio Navigation Tabs Box */}
-      <Card padding="sm" className="flex flex-wrap items-center justify-start gap-4 bg-surface-canvas">
-        <span className="text-xs font-bold text-ink-secondary">Analysis Workspace Views:</span>
-        <div className="grid flex-1 grid-cols-2 sm:grid-cols-4 gap-1 rounded-xl border border-border-default bg-surface-subtle p-1">
-          <button type="button" onClick={() => setActiveStudioTab("visualization")} className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${activeStudioTab === "visualization" ? "bg-brand-500 text-white shadow-xs" : "text-ink-secondary hover:text-ink-primary"}`}>Interactive Graph (D3)</button>
-          <button type="button" onClick={() => setActiveStudioTab("clusters")} className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${activeStudioTab === "clusters" ? "bg-brand-500 text-white shadow-xs" : "text-ink-secondary hover:text-ink-primary"}`}>Clusters &amp; Modularity</button>
-          <button type="button" onClick={() => setActiveStudioTab("sna_metrics")} className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${activeStudioTab === "sna_metrics" ? "bg-brand-500 text-white shadow-xs" : "text-ink-secondary hover:text-ink-primary"}`}>SNA Centrality Matrix</button>
-          <button type="button" onClick={() => setActiveStudioTab("comparative")} className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${activeStudioTab === "comparative" ? "bg-brand-500 text-white shadow-xs" : "text-ink-secondary hover:text-ink-primary"}`}>Comparative Temporal</button>
+      <Card padding="sm" className="flex flex-wrap items-center justify-between gap-3 bg-surface-canvas">
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-bold text-ink-secondary">Workspace View:</span>
+          <div className="inline-grid grid-cols-2 gap-1 rounded-xl border border-border-default bg-surface-subtle p-1">
+            <button
+              type="button"
+              onClick={() => setActiveStudioTab("visualization")}
+              className={`cursor-pointer rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${activeStudioTab !== "comparative" ? "bg-brand-500 text-white shadow-xs" : "text-ink-secondary hover:text-ink-primary"}`}
+            >
+              Interactive Graph &amp; SNA Matrix
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveStudioTab("comparative")}
+              className={`cursor-pointer rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${activeStudioTab === "comparative" ? "bg-brand-500 text-white shadow-xs" : "text-ink-secondary hover:text-ink-primary"}`}
+            >
+              Comparative Temporal
+            </button>
+          </div>
         </div>
+        <span className="text-[11px] font-medium text-ink-muted">
+          Clusters &amp; Modularity + SNA Centrality Matrix are integrated below the interactive graph.
+        </span>
       </Card>
 
       {/* 2. Full Network Categories */}
-      <Card padding="sm" className="space-y-4">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {activeStudioTab !== "comparative" && (
+      <Card padding="sm" className="space-y-2.5">
+        <div className="grid grid-cols-1 items-end gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="mb-1.5 block text-[11px] font-bold text-ink-secondary">
-              Network Typology (Citation, Coupling, Co-Citation)
+              Network Typology
             </label>
             <select
               value={networkType}
@@ -1640,64 +1627,15 @@ export function NetworkStudio({
               }
               className="w-full rounded-xl border border-border-default bg-surface-subtle px-3 py-2 text-xs font-bold text-ink-primary focus:border-brand-500 focus:bg-surface-canvas focus:outline-none"
             >
-              <optgroup label="1. Direct Citation Networks (4 Levels)">
-                <option value="citation_documents">
-                  Direct Citation (Documents)
-                </option>
-                <option value="citation_authors">
-                  Direct Citation (Authors)
-                </option>
-                <option value="citation_institutions">
-                  Direct Citation (Universities / Institutions)
-                </option>
-                <option value="citation_countries">
-                  Direct Citation (Countries)
-                </option>
-              </optgroup>
-              <optgroup label="2. Co-Citation Analysis">
-                <option value="co_citation_references">
-                  Co-Citation (Cited References)
-                </option>
-                <option value="co_citation_authors">
-                  Co-Citation (Cited Authors)
-                </option>
-                <option value="co_citation_institutions">
-                  Co-Citation (Cited Institutions)
-                </option>
-                <option value="co_citation_countries">
-                  Co-Citation (Cited Countries)
-                </option>
-              </optgroup>
-              <optgroup label="3. Bibliographic Coupling">
-                <option value="coupling_documents">
-                  Bibliographic Coupling (Documents)
-                </option>
-                <option value="coupling_authors">
-                  Bibliographic Coupling (Authors)
-                </option>
-                <option value="coupling_institutions">
-                  Bibliographic Coupling (Institutions)
-                </option>
-                <option value="coupling_countries">
-                  Bibliographic Coupling (Countries)
-                </option>
-              </optgroup>
-              <optgroup label="4. Co-Authorship Collaboration">
-                <option value="co_authorship_authors">
-                  Co-authorship (Authors)
-                </option>
-                <option value="co_authorship_institutions">
-                  Co-authorship (Institutions)
-                </option>
-                <option value="co_authorship_countries">
-                  Co-authorship (Countries)
-                </option>
-              </optgroup>
-              <optgroup label="5. Thematic Term Co-occurrence">
-                <option value="co_occurrence_keywords">
-                  Keyword Co-occurrence (Descriptor Map)
-                </option>
-              </optgroup>
+              {NETWORK_TYPOLOGY_GROUPS.map((grp) => (
+                <optgroup key={grp.group} label={grp.group}>
+                  {grp.items.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
             </select>
           </div>
 
@@ -1761,91 +1699,11 @@ export function NetworkStudio({
             />
           </div>
         </div>
-
-        {/* 4 Visual Modes */}
-        {activeStudioTab === "visualization" && (
-          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border-subtle pt-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-bold text-ink-muted">
-                Visualization Mode:
-              </span>
-              <div className="inline-flex flex-wrap rounded-xl border border-border-default bg-surface-subtle p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setVisMode("network")}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
-                    visMode === "network"
-                      ? "bg-brand-500 text-white shadow-xs"
-                      : "text-ink-secondary hover:text-ink-primary"
-                  }`}
-                >
-                  <Share2 className="h-3.5 w-3.5" />
-                  <span>Network</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVisMode("clusters")}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
-                    visMode === "clusters"
-                      ? "bg-brand-500 text-white shadow-xs"
-                      : "text-ink-secondary hover:text-ink-primary"
-                  }`}
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Clusters (Envelopes)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVisMode("overlay")}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
-                    visMode === "overlay"
-                      ? "bg-brand-500 text-white shadow-xs"
-                      : "text-ink-secondary hover:text-ink-primary"
-                  }`}
-                >
-                  <Layers className="h-3.5 w-3.5" />
-                  <span>Overlay</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setVisMode("density")}
-                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
-                    visMode === "density"
-                      ? "bg-brand-500 text-white shadow-xs"
-                      : "text-ink-secondary hover:text-ink-primary"
-                  }`}
-                >
-                  <Flame className="h-3.5 w-3.5" />
-                  <span>Density (Heatmap)</span>
-                </button>
-              </div>
-            </div>
-
-            {visMode === "overlay" && (
-              <div className="flex items-center gap-2 text-xs">
-                <span className="font-bold text-ink-muted">
-                  Overlay Metric:
-                </span>
-                <select
-                  value={overlayMetric}
-                  onChange={(e) =>
-                    setOverlayMetric(e.target.value as "year" | "citations")
-                  }
-                  className="rounded-lg border border-border-default bg-surface-canvas px-2.5 py-1 text-xs font-bold text-ink-primary"
-                >
-                  <option value="year">
-                    Publication Year Gradient (Viridis)
-                  </option>
-                  <option value="citations">
-                    Citation Volume Gradient (Warm)
-                  </option>
-                </select>
-              </div>
-            )}
-          </div>
-        )}
       </Card>
+      )}
 
+      {activeStudioTab !== "comparative" && (
+        <>
       {/* 3. Structural Topology Snapshot & Macro SNA Metrics Row */}
       <Card padding="md">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
@@ -1914,59 +1772,137 @@ export function NetworkStudio({
           <span className="text-[10px] text-ink-muted">Active topology</span>
         </Card>
       </div>
+        </>
+      )}
 
       {/* 4. Tab 1: Interactive D3 Graph View */}
-      {activeStudioTab === "visualization" && (
+      {activeStudioTab !== "comparative" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
           <div
             ref={containerRef}
-            className="sciai-card relative overflow-hidden lg:col-span-3"
+            className={`sciai-card relative flex flex-col overflow-hidden bg-surface-canvas ${
+              isFullscreen
+                ? "h-screen w-screen rounded-none border-0"
+                : "lg:col-span-3"
+            }`}
           >
-            <div className="absolute left-4 top-4 z-10 flex items-center gap-2 rounded-xl border border-border-default bg-surface-canvas/90 p-1.5 shadow-card backdrop-blur-md">
-              <button
-                type="button"
-                onClick={() => simulationRef.current?.alpha(0.3).restart()}
-                className="cursor-pointer rounded-lg p-1.5 text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary"
-                title="Restart Layout Physics"
-              >
-                <RotateCcw className="h-4 w-4" />
-              </button>
-              <div className="h-4 w-px bg-border-default" />
-              <button
-                type="button"
-                onClick={() => setShowAllLabels((v) => !v)}
-                className={`cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${
-                  showAllLabels
-                    ? "bg-brand-500 text-white"
-                    : "bg-surface-subtle text-ink-secondary"
-                }`}
-              >
-                Labels
-              </button>
-              <div className="h-4 w-px bg-border-default" />
-              <button
-                type="button"
-                onClick={() => exportGraphAsJPG()}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-[11px] font-bold text-ink-primary transition-colors hover:bg-surface-subtle"
-                title="Download High-Resolution JPG of Graph"
-              >
-                <ImageIcon className="h-3 w-3 text-ink-muted" />
-                <span>JPG</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => exportPajekNet()}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-[11px] font-bold text-brand-700 transition-colors hover:bg-brand-100"
-                title="Download Pajek .net file"
-              >
-                <Network className="h-3 w-3 text-brand-500" />
-                <span>Pajek .net</span>
-              </button>
+            {/* Unified Graph Canvas Header: Visualization Mode + Canvas Tools */}
+            <div className="z-10 flex flex-wrap items-center justify-between gap-2 border-b border-border-default bg-surface-canvas/95 px-3 py-2 backdrop-blur-md">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold text-ink-muted">
+                  Visualization Mode:
+                </span>
+                <div className="inline-flex flex-wrap rounded-xl border border-border-default bg-surface-subtle p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setVisMode("network")}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      visMode === "network"
+                        ? "bg-brand-500 text-white shadow-xs"
+                        : "text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>Network</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisMode("clusters")}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      visMode === "clusters"
+                        ? "bg-brand-500 text-white shadow-xs"
+                        : "text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Clusters</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisMode("overlay")}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      visMode === "overlay"
+                        ? "bg-brand-500 text-white shadow-xs"
+                        : "text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    <span>Overlay</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisMode("density")}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      visMode === "density"
+                        ? "bg-brand-500 text-white shadow-xs"
+                        : "text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    <Flame className="h-3.5 w-3.5" />
+                    <span>Density</span>
+                  </button>
+                </div>
+
+                {visMode === "overlay" && (
+                  <select
+                    value={overlayMetric}
+                    onChange={(e) =>
+                      setOverlayMetric(e.target.value as "year" | "citations")
+                    }
+                    className="rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-[11px] font-bold text-ink-primary"
+                    title="Overlay Color Metric"
+                  >
+                    <option value="year">Publication Year (Viridis)</option>
+                    <option value="citations">Citation Volume (Warm)</option>
+                  </select>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => simulationRef.current?.alpha(0.3).restart()}
+                  className="cursor-pointer rounded-lg p-1.5 text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary"
+                  title="Restart Layout Physics"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+                <div className="h-4 w-px bg-border-default" />
+                <button
+                  type="button"
+                  onClick={() => setShowAllLabels((v) => !v)}
+                  className={`cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${
+                    showAllLabels
+                      ? "bg-brand-500 text-white"
+                      : "bg-surface-subtle text-ink-secondary"
+                  }`}
+                >
+                  Labels
+                </button>
+                <div className="h-4 w-px bg-border-default" />
+                <button
+                  type="button"
+                  onClick={() => exportGraphAsJPG()}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-[11px] font-bold text-ink-primary transition-colors hover:bg-surface-subtle"
+                  title="Download High-Resolution JPG of Graph"
+                >
+                  <ImageIcon className="h-3 w-3 text-ink-muted" />
+                  <span>JPG</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportPajekNet()}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-[11px] font-bold text-brand-700 transition-colors hover:bg-brand-100"
+                  title="Download Pajek .net file"
+                >
+                  <Network className="h-3 w-3 text-brand-500" />
+                  <span>Pajek .net</span>
+                </button>
                 <div className="h-4 w-px bg-border-default" />
                 <button
                   type="button"
                   onClick={() => {
-                    const el = svgRef.current?.parentElement;
+                    const el = containerRef.current;
                     if (!el) return;
                     if (!document.fullscreenElement) {
                       el.requestFullscreen?.();
@@ -1974,16 +1910,23 @@ export function NetworkStudio({
                       document.exitFullscreen?.();
                     }
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border-default bg-surface-canvas px-2.5 py-1 text-[11px] font-bold text-ink-primary transition-colors hover:bg-surface-subtle"
-                  title="Toggle Fullscreen Graph Canvas"
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                    isFullscreen
+                      ? "border-brand-500 bg-brand-500 text-white hover:bg-brand-600"
+                      : "border-border-default bg-surface-canvas text-ink-primary hover:bg-surface-subtle"
+                  }`}
+                  title={isFullscreen ? "Exit Full Screen" : "Enter Full Screen"}
                 >
-                  <span>⛶ Full Screen</span>
+                  <span>{isFullscreen ? "Exit Full Screen" : "Full Screen"}</span>
                 </button>
+              </div>
             </div>
 
             <svg
               ref={svgRef}
-              className="h-[560px] min-h-[560px] w-full flex-1 cursor-grab bg-surface-subtle/60 active:cursor-grabbing"
+              className={`w-full flex-1 cursor-grab bg-surface-subtle/60 active:cursor-grabbing ${
+                isFullscreen ? "h-full min-h-0" : "h-[580px] min-h-[580px]"
+              }`}
             />
           </div>
 
@@ -2093,7 +2036,7 @@ export function NetworkStudio({
       )}
 
       {/* 4. Tab 2: Dedicated Thematic Clusters & Modularity View */}
-      {activeStudioTab === "clusters" && (
+      {activeStudioTab !== "comparative" && (
         <div className="space-y-4">
           <div className="flex items-center justify-between border-b border-border-default pb-2">
             <div>
@@ -2158,7 +2101,7 @@ export function NetworkStudio({
       )}
 
       {/* 4. Tab 3: SNA Centrality Matrix Table */}
-      {activeStudioTab === "sna_metrics" && (
+      {activeStudioTab !== "comparative" && (
         <Card padding="none" className="overflow-hidden">
           <div className="flex flex-col justify-between gap-3 border-b border-border-default bg-surface-subtle p-4 md:flex-row md:items-center">
             <div>
@@ -2471,22 +2414,123 @@ export function NetworkStudio({
           ? +(2 * era2Links.length / (era2Nodes.length * (era2Nodes.length - 1))).toFixed(4)
           : 0;
 
-        const renderMiniD3 = (nodesList, linksList, palette) => {
+        const exportComparativeJpg = (svgId: string, filename: string) => {
+          const el = document.getElementById(svgId);
+          if (!el) return;
+          const serializer = new XMLSerializer();
+          const svgStr = serializer.serializeToString(el);
+          const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement("canvas");
+            canvas.width = 1600;
+            canvas.height = 1170;
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+              ctx.fillStyle = "#ffffff";
+              ctx.fillRect(0, 0, canvas.width, canvas.height);
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              const link = document.createElement("a");
+              link.download = filename;
+              link.href = canvas.toDataURL("image/jpeg", 0.95);
+              link.click();
+            }
+            URL.revokeObjectURL(url);
+          };
+          img.src = url;
+        };
+
+        const exportComparativePajek = (nodesList: any[], linksList: any[], filename: string) => {
+          const idToIdx = new Map<string, number>();
+          const lines: string[] = [`*Vertices ${nodesList.length}`];
+          nodesList.forEach((n, idx) => {
+            const vIdx = idx + 1;
+            idToIdx.set(String(n.id), vIdx);
+            const cleanLabel = String(n.label || n.id).replace(/"/g, "'");
+            lines.push(`${vIdx} "${cleanLabel}"`);
+          });
+          lines.push("*Edges");
+          linksList.forEach((l) => {
+            const s = idToIdx.get(String(typeof l.source === "string" ? l.source : l.source.id));
+            const t = idToIdx.get(String(typeof l.target === "string" ? l.target : l.target.id));
+            if (s && t) lines.push(`${s} ${t} ${l.weight || 1}`);
+          });
+          const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        const exportComparativeExcel = () => {
+          const rows = topComparativeNodes.map((row) => ({
+            Rank: row.rank,
+            Node: row.label,
+            [`Degree Era 1 (<=${splitY})`]: row.e1Deg,
+            [`Degree Era 2 (>${splitY})`]: row.e2Deg,
+            "Delta Degree %": `${row.degDelta}%`,
+            [`Betweenness Era 1 (<=${splitY})`]: row.e1Bet,
+            [`Betweenness Era 2 (>${splitY})`]: row.e2Bet,
+            "Delta Betweenness %": `${row.betDelta}%`,
+            Trajectory: row.status,
+          }));
+          const headers = rows.length ? Object.keys(rows[0]) : ["Rank", "Node"];
+          const csv = [
+            headers.join(","),
+            ...rows.map((r) => headers.map((h) => `"${String((r as any)[h] ?? "").replace(/"/g, '""')}"`).join(",")),
+          ].join("\n");
+          const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `comparative_${networkType}_split_${splitY}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        const renderMiniD3 = (nodesList: any[], linksList: any[], palette: string[], svgId: string) => {
           const W = 520, H = 380;
           const topN = nodesList.slice(0, 35);
           const topSet = new Set(topN.map((n) => n.id));
           const validLinks = linksList.filter(
             (l) => topSet.has((typeof l.source === "string" ? l.source : l.source.id)) && topSet.has((typeof l.target === "string" ? l.target : l.target.id))
           );
+          const maxSafeRadius = Math.min(W, H) / 2 - 54;
           const positioned = topN.map((n, idx) => {
-            const angle = (idx / Math.max(1, topN.length)) * 2 * Math.PI;
-            const radius = 55 + ((idx * 37) % 115);
+            if (topN.length === 1) {
+              return { ...n, px: W / 2, py: H / 2 };
+            }
+            const angle = (idx / topN.length) * 2 * Math.PI - Math.PI / 2;
+            const ringRatio = topN.length <= 8 ? 0.62 : 0.36 + 0.64 * ((idx % 3) / 2);
+            const radius = Math.min(maxSafeRadius, Math.max(38, maxSafeRadius * ringRatio));
             return { ...n, px: W / 2 + Math.cos(angle) * radius, py: H / 2 + Math.sin(angle) * radius };
           });
           const posMap = new Map<string, (typeof positioned)[number]>(positioned.map((n) => [String(n.id), n] as const));
 
+          let vbX = 0, vbY = 0, vbW = W, vbH = H;
+          if (positioned.length > 0) {
+            const pad = 52;
+            const xs = positioned.map((p) => p.px);
+            const ys = positioned.map((p) => p.py);
+            const minX = Math.min(...xs) - pad;
+            const maxX = Math.max(...xs) + pad;
+            const minY = Math.min(...ys) - pad;
+            const maxY = Math.max(...ys) + pad;
+            const spanW = Math.max(240, maxX - minX);
+            const spanH = Math.max(200, maxY - minY);
+            const cx = (minX + maxX) / 2;
+            const cy = (minY + maxY) / 2;
+            vbW = Math.max(spanW, spanH * (W / H));
+            vbH = vbW * (H / W);
+            vbX = cx - vbW / 2;
+            vbY = cy - vbH / 2;
+          }
+
           return (
-            <svg viewBox={`0 0 ${W} ${H}`} className="h-[380px] w-full bg-surface-subtle/50">
+            <svg id={svgId} xmlns="http://www.w3.org/2000/svg" viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`} preserveAspectRatio="xMidYMid meet" className="h-[380px] w-full bg-surface-subtle/50">
               {validLinks.map((l, idx) => {
                 const s = posMap.get((typeof l.source === "string" ? l.source : l.source.id));
                 const t = posMap.get((typeof l.target === "string" ? l.target : l.target.id));
@@ -2550,53 +2594,125 @@ export function NetworkStudio({
                 <h3 className="text-base font-black text-ink-primary">Side-by-Side Comparative Temporal Network Analysis</h3>
                 <p className="text-xs text-ink-muted">Compare network topology, community structure, and centrality shifts across Era 1 and Era 2.</p>
               </div>
-              <div className="flex items-center gap-3">
-                <span className="text-xs font-bold text-ink-secondary">Milestone Split Year:</span>
-                <select
-                  value={splitY}
-                  onChange={(e) => setComparativeSplitYear(Number(e.target.value))}
-                  className="rounded-xl border border-border-default bg-surface-subtle px-3 py-1.5 text-xs font-bold text-ink-primary"
-                >
-                  {Array.from({ length: Math.max(1, maxY - minY + 1) }, (_, i) => minY + i).map((y) => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-ink-secondary">Network Typology:</span>
+                  <select
+                    value={networkType}
+                    onChange={(e) => setNetworkType(e.target.value as NetworkCategory)}
+                    className="rounded-xl border border-border-default bg-surface-subtle px-3 py-1.5 text-xs font-bold text-ink-primary focus:border-brand-500 focus:bg-surface-canvas focus:outline-none"
+                  >
+                    {NETWORK_TYPOLOGY_GROUPS.map((grp) => (
+                      <optgroup key={grp.group} label={grp.group}>
+                        {grp.items.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-ink-secondary">Milestone Split Year:</span>
+                  <select
+                    value={splitY}
+                    onChange={(e) => setComparativeSplitYear(Number(e.target.value))}
+                    className="rounded-xl border border-border-default bg-surface-subtle px-3 py-1.5 text-xs font-bold text-ink-primary focus:border-brand-500 focus:bg-surface-canvas focus:outline-none"
+                  >
+                    {Array.from({ length: Math.max(1, maxY - minY + 1) }, (_, i) => minY + i).map((y) => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </Card>
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <div className="overflow-hidden rounded-2xl border border-sky-200 bg-surface-canvas shadow-card">
-                <div className="flex items-center justify-between border-b border-sky-100 bg-sky-50/70 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-sky-100 bg-sky-50/70 px-4 py-3">
                   <div>
                     <span className="inline-block rounded-md bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white">ERA 1 (&le; {splitY})</span>
                     <h4 className="mt-1 text-sm font-bold text-sky-950">Foundational Period Topology</h4>
                   </div>
-                  <div className="text-right text-[11px] font-semibold text-sky-900">
-                    <div>Nodes: {era1Nodes.length} | Ties: {era1Links.length}</div>
-                    <div>Density: {dens1}</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="text-right text-[11px] font-semibold text-sky-900">
+                      <div>Nodes: {era1Nodes.length} | Ties: {era1Links.length}</div>
+                      <div>Density: {dens1}</div>
+                    </div>
+                    <div className="flex items-center gap-1 border-l border-sky-200 pl-2">
+                      <button
+                        type="button"
+                        onClick={() => exportComparativeJpg("comparative-era-1-svg", `era1_le_${splitY}_${networkType}.jpg`)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-200 bg-white px-2 py-1 text-[11px] font-bold text-sky-900 transition-colors hover:bg-sky-100"
+                        title="Download Era 1 Graph as JPG"
+                      >
+                        <ImageIcon className="h-3 w-3" />
+                        <span>JPG</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => exportComparativePajek(era1Nodes, era1Links, `era1_le_${splitY}_${networkType}.net`)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-200 bg-sky-100/70 px-2 py-1 text-[11px] font-bold text-sky-900 transition-colors hover:bg-sky-200"
+                        title="Download Era 1 Pajek .net file"
+                      >
+                        <Network className="h-3 w-3" />
+                        <span>Pajek .net</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-                {renderMiniD3(era1Nodes, era1Links, ["#0284c7", "#0369a1", "#38bdf8"])}
+                {renderMiniD3(era1Nodes, era1Links, ["#0284c7", "#0369a1", "#38bdf8"], "comparative-era-1-svg")}
               </div>
 
               <div className="overflow-hidden rounded-2xl border border-amber-200 bg-surface-canvas shadow-card">
-                <div className="flex items-center justify-between border-b border-amber-100 bg-amber-50/70 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-100 bg-amber-50/70 px-4 py-3">
                   <div>
                     <span className="inline-block rounded-md bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">ERA 2 (&gt; {splitY})</span>
                     <h4 className="mt-1 text-sm font-bold text-amber-950">Frontier Period Topology</h4>
                   </div>
-                  <div className="text-right text-[11px] font-semibold text-amber-900">
-                    <div>Nodes: {era2Nodes.length} | Ties: {era2Links.length}</div>
-                    <div>Density: {dens2}</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="text-right text-[11px] font-semibold text-amber-900">
+                      <div>Nodes: {era2Nodes.length} | Ties: {era2Links.length}</div>
+                      <div>Density: {dens2}</div>
+                    </div>
+                    <div className="flex items-center gap-1 border-l border-amber-200 pl-2">
+                      <button
+                        type="button"
+                        onClick={() => exportComparativeJpg("comparative-era-2-svg", `era2_gt_${splitY}_${networkType}.jpg`)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-bold text-amber-900 transition-colors hover:bg-amber-100"
+                        title="Download Era 2 Graph as JPG"
+                      >
+                        <ImageIcon className="h-3 w-3" />
+                        <span>JPG</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => exportComparativePajek(era2Nodes, era2Links, `era2_gt_${splitY}_${networkType}.net`)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-200 bg-amber-100/70 px-2 py-1 text-[11px] font-bold text-amber-900 transition-colors hover:bg-amber-200"
+                        title="Download Era 2 Pajek .net file"
+                      >
+                        <Network className="h-3 w-3" />
+                        <span>Pajek .net</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-                {renderMiniD3(era2Nodes, era2Links, ["#ea580c", "#d97706", "#fb923c"])}
+                {renderMiniD3(era2Nodes, era2Links, ["#ea580c", "#d97706", "#fb923c"], "comparative-era-2-svg")}
               </div>
             </div>
 
             <Card padding="md" className="space-y-4">
-              <div className="border-b border-border-subtle pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
                 <h4 className="text-sm font-black text-ink-primary">Comparative Centrality Shift Matrix (Key Nodes)</h4>
+                <button
+                  type="button"
+                  onClick={exportComparativeExcel}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-brand-500 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-brand-600"
+                  title="Export Comparative Centrality Shift Matrix"
+                >
+                  <span>Export Metrics (Excel)</span>
+                </button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">

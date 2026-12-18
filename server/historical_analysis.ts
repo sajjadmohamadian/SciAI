@@ -39,6 +39,93 @@ function extractFirstAuthorSurname(authorRaw?: string): string {
   return parts[0] || "";
 }
 
+const GENERIC_VENUE_AND_TITLE_WORDS = new Set([
+  "journal", "proceedings", "international", "conference", "annual", "transactions",
+  "workshop", "symposium", "science", "sciences", "research", "review", "reviews",
+  "letters", "computer", "computing", "engineering", "systems", "system", "applied",
+  "medical", "medicine", "clinical", "health", "ieee", "acm", "springer", "elsevier",
+  "wiley", "nature", "study", "analysis", "using", "based", "model", "models", "approach",
+  "method", "methods", "framework", "learning", "artificial", "intelligence", "neural",
+  "network", "networks", "machine", "deep", "large", "language", "human", "data",
+]);
+
+function extractFirstAuthorInitial(authorRaw?: string): string {
+  if (!authorRaw) return "";
+  const clean = authorRaw.toLowerCase().replace(/[^a-z\s,-]/g, " ").trim();
+  if (!clean) return "";
+  if (clean.includes(",")) {
+    const afterComma = clean.split(",")[1]?.trim() || "";
+    return afterComma[0] || "";
+  }
+  const parts = clean.split(/\s+/).filter(Boolean);
+  return parts.length >= 2 ? parts[1][0] || "" : "";
+}
+
+function extractRefFirstAuthorInitial(ref: string): string {
+  const firstSegment = (ref.split(",")[0] || "").toLowerCase().replace(/[^a-z\s-]/g, " ").trim();
+  const parts = firstSegment.split(/\s+/).filter(Boolean);
+  return parts.length >= 2 ? parts[1][0] || "" : "";
+}
+
+function matchesCorroboratingEvidence(ref: string, refLower: string, cand: BibliometricDocument): boolean {
+  // 1) Reject if both sides have a first-author initial and they disagree
+  const candInit = extractFirstAuthorInitial(cand.authors?.[0]);
+  const refInit = extractRefFirstAuthorInitial(ref);
+  if (candInit && refInit && candInit !== refInit) {
+    return false;
+  }
+
+  // 2) Title corroboration (prefix or >= 2 distinctive title words)
+  const cleanTitle = (cand.title || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (cleanTitle.length >= 12) {
+    const prefix = cleanTitle.slice(0, 22).trim();
+    if (prefix.length >= 10 && refLower.includes(prefix)) {
+      return true;
+    }
+    const titleTokens = Array.from(
+      new Set(
+        cleanTitle
+          .split(" ")
+          .filter((w) => w.length >= 5 && !GENERIC_VENUE_AND_TITLE_WORDS.has(w))
+      )
+    );
+    let titleHits = 0;
+    for (const tok of titleTokens) {
+      if (refLower.includes(tok)) {
+        titleHits++;
+        if (titleHits >= 2) return true;
+      }
+    }
+  }
+
+  // 3) Journal / Conference venue corroboration (essential for WoS CR strings without titles)
+  const cleanSource = (cand.source || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (cleanSource.length >= 4) {
+    const venueTokens = Array.from(
+      new Set(
+        cleanSource
+          .split(" ")
+          .filter((w) => w.length >= 4 && !GENERIC_VENUE_AND_TITLE_WORDS.has(w))
+      )
+    );
+    let exactHits = 0;
+    let stemHits = 0;
+    for (const tok of venueTokens) {
+      if (refLower.includes(tok)) {
+        if (tok.length >= 6) return true;
+        exactHits++;
+      } else if (tok.length >= 6 && refLower.includes(tok.slice(0, 4))) {
+        stemHits++;
+      }
+    }
+    if (exactHits >= 2 || (exactHits >= 1 && stemHits >= 1) || stemHits >= 2) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Computes Algorithmic Historiography (HistCite - Garfield, 2004/2009)
  * Builds the empirical direct citation DAG strictly from Cited References (CR / references)
@@ -104,20 +191,17 @@ export function computeHistCiteGenealogy(
         matchedTarget = doiIndex.get(cleanRefDoi);
       }
 
-      // First Author Surname + Year (+ Title prefix disambiguation)
+      // First Author Surname + Year + Corroborating Evidence (Author Initial + Title/Venue)
       if (!matchedTarget) {
-        const yearMatch = refLower.match(/(19d{2}|20d{2})/);
+        const yearMatch = refLower.match(/\b(19\d{2}|20\d{2})\b/);
         const firstToken = extractFirstAuthorSurname(ref.split(/[,\s]+/)[0]);
         if (yearMatch && firstToken.length >= 2) {
           const refYear = Number(yearMatch[1]);
           const candidates = signatureIndex.get(`${firstToken}|${refYear}`) || [];
-          if (candidates.length === 1) {
-            matchedTarget = candidates[0];
-          } else if (candidates.length > 1) {
-            matchedTarget = candidates.find((cand) => {
-              const titlePrefix = (cand.title || "").toLowerCase().slice(0, 24).trim();
-              return titlePrefix.length >= 8 && refLower.includes(titlePrefix);
-            });
+          if (candidates.length > 0) {
+            matchedTarget = candidates.find((cand) =>
+              matchesCorroboratingEvidence(ref, refLower, cand)
+            );
           }
         }
       }
@@ -148,7 +232,10 @@ export function computeHistCiteGenealogy(
   }
 
   // 3. Exact Search Path Count (SPC) Main Path Analysis on the Citation DAG
-  // Enforce strict chronological DAG ordering (earlier -> later flow) for path counting
+  // Enforce strict topological DAG ordering (earlier index -> later index) to guarantee acyclicity
+  const docOrderIdx = new Map<string, number>();
+  sorted.forEach((d, i) => docOrderIdx.set(d.id, i));
+
   const forwardAdj = new Map<string, string[]>(); // earlierId -> laterIds that cite it
   const backwardAdj = new Map<string, string[]>(); // laterId -> earlierIds it cites
   for (const d of sorted) {
@@ -156,8 +243,9 @@ export function computeHistCiteGenealogy(
     backwardAdj.set(d.id, []);
   }
   for (const edge of internalEdges) {
-    // edge.source cites edge.target (knowledge flows from target -> source)
-    if (edge.target !== edge.source) {
+    const tIdx = docOrderIdx.get(edge.target) ?? -1;
+    const sIdx = docOrderIdx.get(edge.source) ?? -1;
+    if (edge.target !== edge.source && tIdx >= 0 && sIdx > tIdx) {
       forwardAdj.get(edge.target)?.push(edge.source);
       backwardAdj.get(edge.source)?.push(edge.target);
     }
@@ -174,7 +262,7 @@ export function computeHistCiteGenealogy(
       pathsFromSources.set(id, 1);
     } else {
       let sum = 0;
-      for (const p of preds) sum += pathsFromSources.get(p) || 1;
+      for (const pred of preds) sum += pathsFromSources.get(pred) || 1;
       pathsFromSources.set(id, Math.max(1, sum));
     }
   }
@@ -199,7 +287,8 @@ export function computeHistCiteGenealogy(
     edgeSpc.set(key, spc);
   }
 
-  // Greedy forward Main Path extraction starting from top root SPC edge (Hummon & Doreian, 1989)
+  // Key-Route Main Path extraction (Hummon & Doreian 1989 / Liu & Lu 2012):
+  // Start from highest-SPC edge, walk backward to root ancestor and forward to terminal frontier.
   const mainPathEdges = new Set<string>();
   const mainPathNodes = new Set<string>();
 
@@ -208,46 +297,65 @@ export function computeHistCiteGenealogy(
     let maxSpc = -1;
     for (const edge of internalEdges) {
       const spc = edgeSpc.get(`${edge.source}->${edge.target}`) || 0;
-      if (spc > maxSpc) {
-        maxSpc = spc;
+      const srcY = docMap.get(edge.source)?.year || 0;
+      const tgtY = docMap.get(edge.target)?.year || 0;
+      const score = spc + (srcY > tgtY ? 0.25 : 0);
+      if (score > maxSpc) {
+        maxSpc = score;
         bestStartEdge = edge;
       }
     }
 
-    // Walk forward along maximum SPC outgoing edges from bestStartEdge.target
-    const visitedWalk = new Set<string>();
-    let curr = bestStartEdge.target;
-    while (curr && !visitedWalk.has(curr)) {
-      visitedWalk.add(curr);
-      mainPathNodes.add(curr);
-      const nextCiters = forwardAdj.get(curr) || [];
+    mainPathEdges.add(`${bestStartEdge.source}->${bestStartEdge.target}`);
+    mainPathNodes.add(bestStartEdge.target);
+    mainPathNodes.add(bestStartEdge.source);
+
+    // Walk backward from bestStartEdge.target to root ancestor
+    const visitedBack = new Set<string>([bestStartEdge.source]);
+    let currBack = bestStartEdge.target;
+    while (currBack && !visitedBack.has(currBack)) {
+      visitedBack.add(currBack);
+      mainPathNodes.add(currBack);
+      const prevRefs = backwardAdj.get(currBack) || [];
+      if (prevRefs.length === 0) break;
+
+      let bestPrev = "";
+      let bestPrevSpc = -1;
+      for (const prev of prevRefs) {
+        const spc = edgeSpc.get(`${currBack}->${prev}`) || 0;
+        if (spc > bestPrevSpc) {
+          bestPrevSpc = spc;
+          bestPrev = prev;
+        }
+      }
+      if (!bestPrev || visitedBack.has(bestPrev)) break;
+      mainPathEdges.add(`${currBack}->${bestPrev}`);
+      mainPathNodes.add(bestPrev);
+      currBack = bestPrev;
+    }
+
+    // Walk forward from bestStartEdge.source to terminal frontier
+    const visitedFwd = new Set<string>([bestStartEdge.target]);
+    let currFwd = bestStartEdge.source;
+    while (currFwd && !visitedFwd.has(currFwd)) {
+      visitedFwd.add(currFwd);
+      mainPathNodes.add(currFwd);
+      const nextCiters = forwardAdj.get(currFwd) || [];
       if (nextCiters.length === 0) break;
 
       let bestNext = "";
       let bestNextSpc = -1;
       for (const nxt of nextCiters) {
-        const spc = edgeSpc.get(`${nxt}->${curr}`) || 0;
+        const spc = edgeSpc.get(`${nxt}->${currFwd}`) || 0;
         if (spc > bestNextSpc) {
           bestNextSpc = spc;
           bestNext = nxt;
         }
       }
-      if (!bestNext) break;
-      mainPathEdges.add(`${bestNext}->${curr}`);
+      if (!bestNext || visitedFwd.has(bestNext)) break;
+      mainPathEdges.add(`${bestNext}->${currFwd}`);
       mainPathNodes.add(bestNext);
-      curr = bestNext;
-    }
-
-    // Also include top global SPC edges (top 15%) if multiple parallel main paths exist
-    const sortedSpc = Array.from(edgeSpc.entries()).sort((a, b) => b[1] - a[1]);
-    const cutoff = sortedSpc[Math.floor(sortedSpc.length * 0.15)]?.[1] ?? Infinity;
-    for (const [k, val] of sortedSpc) {
-      if (val >= cutoff && val > 1) {
-        mainPathEdges.add(k);
-        const [src, tgt] = k.split("->");
-        if (src) mainPathNodes.add(src);
-        if (tgt) mainPathNodes.add(tgt);
-      }
+      currFwd = bestNext;
     }
   }
 
@@ -268,7 +376,15 @@ export function computeHistCiteGenealogy(
 
   const nodes: HistCiteNode[] = sorted
     .filter((d) => (lcsScores.get(d.id) || 0) >= minLcs)
+    .sort((a, b) => {
+      const mpDiff = (mainPathNodes.has(b.id) ? 1 : 0) - (mainPathNodes.has(a.id) ? 1 : 0);
+      if (mpDiff !== 0) return mpDiff;
+      const lcsDiff = (lcsScores.get(b.id) || 0) - (lcsScores.get(a.id) || 0);
+      if (lcsDiff !== 0) return lcsDiff;
+      return (b.citations || 0) - (a.citations || 0);
+    })
     .slice(0, limit)
+    .sort((a, b) => (a.year || 2020) - (b.year || 2020) || (lcsScores.get(b.id) || 0) - (lcsScores.get(a.id) || 0))
     .map((d, index) => {
       const lcs = lcsScores.get(d.id) || 0;
       const gcs = d.citations || 0;
@@ -371,7 +487,7 @@ export function computeRPYSSpectroscopy(
     if (refs.length === 0) continue;
 
     for (const ref of refs) {
-      const yearMatch = ref.match(/(18d{2}|19d{2}|20d{2})/);
+      const yearMatch = ref.match(/\b(18\d{2}|19\d{2}|20\d{2})\b/);
       if (!yearMatch) continue;
       const ry = Number(yearMatch[1]);
       if (ry < 1850 || ry > pubYear) continue;

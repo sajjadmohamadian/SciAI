@@ -323,13 +323,13 @@ export function Sidebar({
                         aria-current={isActive ? "page" : undefined}
                         className={
                           isActive
-                            ? "flex w-full items-center rounded-xl border border-brand-600/20 bg-brand-500 px-2.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors cursor-pointer"
+                            ? "flex w-full items-center rounded-xl border border-brand-200/70 bg-brand-50 px-2.5 py-2 text-xs font-semibold text-brand-700 transition-colors cursor-pointer"
                             : "flex w-full items-center rounded-xl px-2.5 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:bg-surface-subtle hover:text-ink-primary cursor-pointer"
                         }
                       >
                         <span
                           className={`mr-2.5 flex shrink-0 items-center justify-center ${
-                            isActive ? "[&>svg]:text-white!" : ""
+                            isActive ? "[&>svg]:text-brand-600!" : ""
                           }`}
                         >
                           {item.icon}

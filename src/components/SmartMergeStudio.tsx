@@ -17,9 +17,13 @@ interface Props {
   onRefreshData: () => void;
 }
 
+const isMergedCorpus = (d: Dataset) =>
+  (d.source || "").toLowerCase().includes("multi-source fusion") ||
+  (d.name || "").toLowerCase().startsWith("consolidated corpus");
+
 export function SmartMergeStudio({ datasets = [], onRefreshData }: Props) {
   const [selectedDatasetIds, setSelectedDatasetIds] = useState<string[]>(
-    (datasets || []).map((d) => d.id)
+    (datasets || []).filter((d) => !isMergedCorpus(d)).map((d) => d.id)
   );
   const [similarityThreshold, setSimilarityThreshold] = useState<number>(0.92);
   const [allowYearTolerance, setAllowYearTolerance] = useState<boolean>(true);
@@ -35,12 +39,16 @@ export function SmartMergeStudio({ datasets = [], onRefreshData }: Props) {
   // Update selected datasets when datasets prop updates
   useEffect(() => {
     if (selectedDatasetIds.length === 0 && (datasets?.length || 0) > 0) {
-      setSelectedDatasetIds((datasets || []).map((d) => d.id));
+      setSelectedDatasetIds((datasets || []).filter((d) => !isMergedCorpus(d)).map((d) => d.id));
     }
   }, [datasets]);
 
-  // Load latest merge if exists
+  // Load latest merge only when workspace has accessible datasets
   useEffect(() => {
+    if (!datasets || datasets.length === 0) {
+      setSummary(null);
+      return;
+    }
     fetch("/api/datasets/merge/latest")
       .then((res) => {
         if (res.ok) return res.json();
@@ -49,16 +57,18 @@ export function SmartMergeStudio({ datasets = [], onRefreshData }: Props) {
       .then((data) => {
         if (data && data.final_unique_count) {
           setSummary(data);
+        } else {
+          setSummary(null);
         }
       })
       .catch(() => {});
-  }, []);
+  }, [datasets]);
 
   const handleToggleSelectAll = () => {
     if (selectedDatasetIds.length === datasets.length) {
       setSelectedDatasetIds([]);
     } else {
-      setSelectedDatasetIds(datasets.map((d) => d.id));
+      setSelectedDatasetIds(datasets.filter((d) => !isMergedCorpus(d)).map((d) => d.id));
     }
   };
 

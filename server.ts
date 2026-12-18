@@ -949,7 +949,7 @@ function runCapabilityComputation(
       };
     }
     case "author.productivity": {
-      const records = engine.authorProductivity(30, authorCountingMode);
+      const records = engine.authorProductivity(100, authorCountingMode);
       const topAuthor = records[0] ? String(records[0].author) : "None";
       const totalAssignedCredit = records.reduce((sum, r) => sum + Number(r.documents || r.count || 0), 0);
       return {
@@ -1084,7 +1084,7 @@ function runCapabilityComputation(
       };
     }
     case "source.productivity": {
-      const raw = engine.sourceProductivity(50);
+      const raw = engine.sourceProductivity(100);
       const records = raw.map((r: any) => {
         const docs = Number(r.documents || r.count || 0);
         const cites = Number(r.total_citations || r.citations || 0);
@@ -1108,7 +1108,7 @@ function runCapabilityComputation(
       };
     }
     case "keyword.frequency": {
-      const records = engine.keywordFrequency(40);
+      const records = engine.keywordFrequency(100);
       return {
         records,
         scalarEntries: [
@@ -1120,7 +1120,7 @@ function runCapabilityComputation(
       };
     }
     case "author.co_authorship": {
-      const records = engine.authorCoAuthorship(50);
+      const records = engine.authorCoAuthorship(100);
       return {
         records,
         scalarEntries: [
@@ -1132,7 +1132,7 @@ function runCapabilityComputation(
       };
     }
     case "citation.author_h_index": {
-      const records = engine.authorHIndex(30);
+      const records = engine.authorHIndex(100);
       return {
         records,
         scalarEntries: [
@@ -1155,7 +1155,7 @@ function runCapabilityComputation(
       };
     }
     case "group.analysis": {
-      const records = engine.groupAnalysis(25);
+      const records = engine.groupAnalysis(100);
       return {
         records,
         scalarEntries: [
@@ -1167,7 +1167,7 @@ function runCapabilityComputation(
       };
     }
     case "institution.productivity": {
-      const records = engine.institutionProductivity(30);
+      const records = engine.institutionProductivity(100);
       return {
         records,
         scalarEntries: [
@@ -1183,7 +1183,7 @@ function runCapabilityComputation(
       };
     }
     case "funding.agency_distribution": {
-      const records = engine.fundingAgencyDistribution(30);
+      const records = engine.fundingAgencyDistribution(100);
       return {
         records,
         scalarEntries: [
@@ -1970,6 +1970,128 @@ const rateLimitHeavyCompute: express.RequestHandler = (req, res, next) => {
   next();
 };
 app.use(["/api/ai", "/ai", "/api/ml", "/ml"], rateLimitHeavyCompute);
+// 4. Enrich Annual Citations via OpenAlex API for Sleeping Beauties Analysis
+app.post(["/api/frontier/enrich-citations", "/frontier/enrich-citations"], requireApiToken, async (req, res) => {
+  try {
+    const { dataset_id, dataset_version_id, minSleepYears = 3, maxPapers = 250 } = req.body || {};
+
+    let docs: typeof initialSeeds[string] = [];
+    if (dataset_version_id && versionDocuments.has(dataset_version_id)) {
+      docs = versionDocuments.get(dataset_version_id) || docs;
+    } else if (dataset_id && datasets.has(dataset_id)) {
+      const ver = Array.from(datasetVersions.values())
+        .filter((v) => v.dataset_id === dataset_id)
+        .sort((a, b) => (b.version_number || 0) - (a.version_number || 0))[0];
+      if (ver && versionDocuments.has(ver.id)) {
+        docs = versionDocuments.get(ver.id) || docs;
+      }
+    }
+
+    if (!docs || docs.length === 0) {
+      return res.status(404).json({ error: "Dataset documents not found" });
+    }
+
+    const normalizeDoi = (raw: unknown): string =>
+      String(raw || "")
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
+        .replace(/^doi:\s*/i, "")
+        .trim();
+
+    const maxCorpusYear = Math.max(
+      new Date().getFullYear(),
+      ...docs.map((d) => (typeof d.year === "number" ? d.year : 0))
+    );
+    const minAge = (Number(minSleepYears) || 3) + 1;
+
+    const doiToDocs = new Map<string, Array<(typeof docs)[number]>>();
+    let alreadyEnriched = 0;
+
+    for (const doc of docs) {
+      const anyDoc = doc as unknown as Record<string, unknown>;
+      const existing = anyDoc.counts_by_year || anyDoc.yearly_citations;
+      if (Array.isArray(existing) && existing.length > 0) {
+        alreadyEnriched++;
+        continue;
+      }
+      const normDoi = normalizeDoi(doc.doi);
+      if (
+        normDoi &&
+        typeof doc.year === "number" &&
+        maxCorpusYear - doc.year >= minAge
+      ) {
+        const list = doiToDocs.get(normDoi) || [];
+        list.push(doc);
+        doiToDocs.set(normDoi, list);
+      }
+    }
+
+    const cap = Math.min(500, Math.max(20, Number(maxPapers) || 200));
+    const uniqueDois = Array.from(doiToDocs.entries())
+      .sort((a, b) => {
+        const citA = Math.max(...a[1].map((d) => d.citations || 0));
+        const citB = Math.max(...b[1].map((d) => d.citations || 0));
+        return citB - citA;
+      })
+      .map(([doi]) => doi)
+      .slice(0, cap);
+
+    let enrichedCount = 0;
+    const batchSize = 40;
+
+    for (let i = 0; i < uniqueDois.length; i += batchSize) {
+      const batch = uniqueDois.slice(i, i + batchSize);
+      const filterExpr = batch.map((d) => encodeURIComponent(d)).join("|");
+      const url = `https://api.openalex.org/works?filter=doi:${filterExpr}&select=doi,counts_by_year,cited_by_count&per-page=50`;
+
+      const apiRes = await fetch(url, {
+        headers: {
+          "User-Agent": "SciAI-Bibliometrics/1.0 (mailto:research@sciai.local)",
+          Accept: "application/json",
+        },
+      });
+      if (!apiRes.ok) {
+        console.warn("OpenAlex batch failed:", apiRes.status);
+        continue;
+      }
+
+      const payload = (await apiRes.json()) as {
+        results?: Array<{
+          doi?: string;
+          counts_by_year?: Array<{ year: number; cited_by_count: number }>;
+          cited_by_count?: number;
+        }>;
+      };
+
+      for (const work of payload.results || []) {
+        const key = normalizeDoi(work.doi);
+        if (!key || !Array.isArray(work.counts_by_year) || work.counts_by_year.length === 0) continue;
+        const matchedDocs = doiToDocs.get(key) || [];
+        for (const doc of matchedDocs) {
+          const targetDoc = doc as unknown as Record<string, unknown>;
+          targetDoc.counts_by_year = work.counts_by_year;
+          if (typeof work.cited_by_count === "number" && work.cited_by_count > (doc.citations || 0)) {
+            targetDoc.citations = work.cited_by_count;
+          }
+          enrichedCount++;
+        }
+      }
+    }
+
+    res.json({
+      totalDocs: docs.length,
+      eligibleWithDoi: doiToDocs.size,
+      queriedDois: uniqueDois.length,
+      enrichedCount,
+      totalWithAnnualCitations: alreadyEnriched + enrichedCount,
+    });
+  } catch (err: unknown) {
+    console.error("OpenAlex citation enrichment error:", err);
+    res.status(500).json({ error: "Failed to enrich annual citations from OpenAlex" });
+  }
+});
+
 app.use((req, res, next) => {
   if (!userAuthEnabled() || req.path === "/api/health" || req.path === "/health") return next();
   // Protect all research aliases, including previously unguarded GET routes, not static assets.
@@ -2021,7 +2143,7 @@ app.post(["/api/ml/predict-simulator", "/ml/predict-simulator"], requireApiToken
     if (simDocs.length === 0) {
       const allVers = Array.from(datasetVersions.values());
       const fb = allVers[allVers.length - 1];
-      simDocs = fb ? (versionDocuments.get(fb.id) || []) : (initialSeeds["dataset-bio-1"] || []);
+      simDocs = fb ? (versionDocuments.get(fb.id) || []) : [];
     }
     const predictor = new CitationImpactPredictor();
     predictor.fit(simDocs);
@@ -2086,8 +2208,7 @@ app.post(["/api/ml/text-classification/train", "/ml/text-classification/train"],
     }
 
     if (!docs || docs.length === 0) {
-      // Fallback to active bio cohort
-      docs = initialSeeds["dataset-bio-1"] || [];
+      docs = [];
     }
 
 
@@ -2135,7 +2256,7 @@ app.post(["/api/ml/text-classification/predict", "/ml/text-classification/predic
     }
 
     if (!docs || docs.length === 0) {
-      docs = (initialSeeds["dataset-bio-1"] || []).map(toBibliometricDocument);
+      docs = [];
     }
 
     const { labels, classNames } = assignDocumentTargetLabels(docs, target_type);
@@ -2247,7 +2368,7 @@ app.post(["/api/ml/gnn-analysis", "/ml/gnn-analysis"], requireApiToken, (req, re
     if (docs.length === 0) {
       const allVers = Array.from(datasetVersions.values());
       const fallbackVer = allVers[allVers.length - 1];
-      docs = fallbackVer ? (versionDocuments.get(fallbackVer.id) || []) : (initialSeeds["dataset-bio-1"] || []);
+      docs = fallbackVer ? (versionDocuments.get(fallbackVer.id) || []) : [];
     }
 
     const result = runEmpiricalGnnAnalysis(docs, {
@@ -2281,7 +2402,7 @@ app.post(["/api/benchmark/compare", "/benchmark/compare"], requireApiToken, (req
           return versionDocuments.get(latest.id) || [];
         }
       }
-      return initialSeeds[fallbackKey] || [];
+      return [];
     };
 
     if (groupMode === "subgroup" && datasetIdA) {
@@ -2369,11 +2490,11 @@ app.post(["/api/network/analyze", "/network/analyze"], requireApiToken, (req, re
       dataset_id,
       network_type = "co_authorship",
       normalization = "association_strength",
-      max_nodes = 50,
+      max_nodes = 100,
       min_weight = 1,
     } = req.body;
 
-    let docs = initialSeeds["dataset-bio-1"] || [];
+    let docs: typeof initialSeeds[string] = [];
     let datasetName = "Scopus AI & Clinical Medicine";
 
     if (dataset_id && datasets.has(dataset_id)) {
@@ -2390,7 +2511,7 @@ app.post(["/api/network/analyze", "/network/analyze"], requireApiToken, (req, re
     const report = engine.generateNetwork(
       network_type as NetworkType,
       normalization as NormalizationMethod,
-      Number(max_nodes) || 50,
+      Number(max_nodes) || 100,
       Number(min_weight) || 1
     );
 
@@ -2406,7 +2527,7 @@ app.get(["/api/network/default", "/network/default"], (req, res) => {
   try {
     const docs = initialSeeds["dataset-bio-1"] || [];
     const engine = new ScientometricNetworkEngine(docs, "Scopus AI & Clinical Medicine (2020-2025)");
-    const report = engine.generateNetwork("co_authorship", "association_strength", 50, 1);
+    const report = engine.generateNetwork("co_authorship", "association_strength", 100, 1);
     res.json(report);
   } catch (err: unknown) {
     console.error("Default network error:", err);
@@ -2426,9 +2547,11 @@ app.post(["/api/thematic/evolution", "/thematic/evolution"], requireApiToken, (r
       minKeywordFreq = 1,
       inclusionThreshold = 0.12,
       maxThemesPerSlice = 5,
+      synonymMap,
+      stopKeywords,
     } = req.body;
 
-    let docs = initialSeeds["dataset-bio-1"] || [];
+    let docs: typeof initialSeeds[string] = [];
 
     if (dataset_version_id && versionDocuments.has(dataset_version_id)) {
       docs = versionDocuments.get(dataset_version_id) || docs;
@@ -2448,6 +2571,8 @@ app.post(["/api/thematic/evolution", "/thematic/evolution"], requireApiToken, (r
       minKeywordFreq: Number(minKeywordFreq) || 1,
       inclusionThreshold: Number(inclusionThreshold) || 0.12,
       maxThemesPerSlice: Number(maxThemesPerSlice) || 5,
+          synonymMap: synonymMap && typeof synonymMap === "object" ? synonymMap : undefined,
+      stopKeywords: Array.isArray(stopKeywords) ? stopKeywords.map(String) : undefined,
     });
 
     res.json(report);
@@ -2487,7 +2612,7 @@ app.post(["/api/frontier/burst-detection", "/frontier/burst-detection"], require
       topN = 35,
     } = req.body;
 
-    let docs = initialSeeds["dataset-bio-1"] || [];
+    let docs: typeof initialSeeds[string] = [];
     let dsName = "Biomedical AI Research Corpus";
 
     if (dataset_version_id && versionDocuments.has(dataset_version_id)) {
@@ -2530,7 +2655,7 @@ app.post(["/api/frontier/sleeping-beauties", "/frontier/sleeping-beauties"], req
       minTotalCitations = 15,
     } = req.body;
 
-    let docs = initialSeeds["dataset-bio-1"] || [];
+    let docs: typeof initialSeeds[string] = [];
     let dsName = "Biomedical AI Research Corpus";
 
     if (dataset_version_id && versionDocuments.has(dataset_version_id)) {
@@ -2574,7 +2699,7 @@ app.post(["/api/frontier/combined", "/frontier/combined"], requireApiToken, (req
       beautyThreshold = 1.5,
     } = req.body;
 
-    let docs = initialSeeds["dataset-bio-1"] || [];
+    let docs: typeof initialSeeds[string] = [];
     let dsName = "Biomedical AI Research Corpus";
 
     if (dataset_version_id && versionDocuments.has(dataset_version_id)) {
@@ -2598,6 +2723,8 @@ app.post(["/api/frontier/combined", "/frontier/combined"], requireApiToken, (req
       datasetName: dsName,
     });
 
+
+
     const sleepingBeauties = computeSleepingBeauties(docs, {
       minSleepYears: Number(minSleepYears) || 3,
       beautyThreshold: Number(beautyThreshold) || 1.5,
@@ -2609,9 +2736,37 @@ app.post(["/api/frontier/combined", "/frontier/combined"], requireApiToken, (req
     const mostIconic = sleepingBeauties.beauties[0]?.title || "None";
     const highestB = sleepingBeauties.beauties[0]?.keBeautyCoefficient || 0;
 
+    const maxYearForCov = Math.max(
+      new Date().getFullYear(),
+      ...docs.map((d) => (typeof d.year === "number" ? d.year : 0))
+    );
+    const minAgeForCov = (Number(minSleepYears) || 3) + 1;
+    let withAnnualCitations = 0;
+    let eligibleForEnrichment = 0;
+    for (const doc of docs) {
+      const anyDoc = doc as unknown as Record<string, unknown>;
+      const series = anyDoc.counts_by_year || anyDoc.yearly_citations;
+      const hasSeries = Array.isArray(series) && series.length > 0;
+      if (hasSeries) {
+        withAnnualCitations++;
+      } else if (
+        doc.doi &&
+        typeof doc.year === "number" &&
+        maxYearForCov - doc.year >= minAgeForCov
+      ) {
+        eligibleForEnrichment++;
+      }
+    }
+    const citationCoverage = {
+      totalDocs: docs.length,
+      withAnnualCitations,
+      eligibleForEnrichment,
+    };
+
     res.json({
       burstDetection,
       sleepingBeauties,
+      citationCoverage,
       summary: {
         dataset_name: dsName,
         totalDocuments: docs.length,
@@ -3484,7 +3639,7 @@ app.get(["/api/datasets/:dataset_id/documents", "/datasets/:dataset_id/documents
 
   const parsedLimit = Number.parseInt(String(req.query.limit ?? "50"), 10);
   const parsedOffset = Number.parseInt(String(req.query.offset ?? "0"), 10);
-  const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 1000) : 50;
+  const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 50000) : 50;
   const offset = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
 
   res.json({
@@ -4306,7 +4461,7 @@ app.post(["/api/analyses/run", "/api/analysis/run", "/analyses/run", "/analysis/
       ...(rawObsYear !== undefined && rawObsYear !== null ? { observation_year: Number(rawObsYear) } : {}),
     };
 
-    const docs = versionDocuments.get(versionId) || initialSeeds["dataset-bio-1"];
+    const docs = versionDocuments.get(versionId) || [];
     const compResult = runCapabilityComputation(cap, docs, mergedParameters);
 
     const newAnalysisId = `analysis-${crypto.randomUUID()}`;
@@ -4398,7 +4553,7 @@ app.post(["/api/analyses", "/api/analysis", "/analyses", "/analysis"], requireAp
       ...(rawObsYear !== undefined && rawObsYear !== null ? { observation_year: Number(rawObsYear) } : {}),
     };
 
-    const docs = versionDocuments.get(dataset_version_id) || initialSeeds["dataset-bio-1"];
+    const docs = versionDocuments.get(dataset_version_id) || [];
     const compResult = runCapabilityComputation(capability_id, docs, mergedParameters);
 
     const id = `analysis-${Date.now()}`;
@@ -4596,7 +4751,7 @@ app.post("/api/ai/citation-context", requireApiToken, async (req, res) => {
     }
 
     if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
-    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
+    if (!dataset_id && !targetDocs.length) { targetDocs = []; }
 
     const samplePapers = targetDocs.slice(0, 15).map((d) => ({
       title: d.title,
@@ -4628,7 +4783,7 @@ app.post("/api/ai/rag-chat", requireApiToken, async (req, res) => {
     }
 
     if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
-    if (!dataset_id && !corpusDocs.length) { corpusDocs = initialSeeds["dataset-bio-1"] || []; }
+    if (!dataset_id && !corpusDocs.length) { corpusDocs = []; }
 
     const analysesSummary = listAccessibleAnalyses(req).map((a) => ({
       name: a.name,
@@ -4713,7 +4868,7 @@ app.post(["/api/historical/histcite", "/historical/histcite"], requireApiToken, 
     }
 
     if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
-    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
+    if (!dataset_id && !targetDocs.length) { targetDocs = []; }
 
     const result = computeHistCiteGenealogy(
       targetDocs,
@@ -4746,7 +4901,7 @@ app.post(["/api/historical/rpys", "/historical/rpys"], requireApiToken, (req, re
     }
 
     if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
-    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
+    if (!dataset_id && !targetDocs.length) { targetDocs = []; }
 
     const result = computeRPYSSpectroscopy(
       targetDocs,
@@ -4778,7 +4933,7 @@ app.post(["/api/collaboration/geo", "/collaboration/geo"], requireApiToken, (req
     }
 
     if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
-    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
+    if (!dataset_id && !targetDocs.length) { targetDocs = []; }
 
     const result = computeGeographicCollaboration(
       targetDocs,
@@ -4810,7 +4965,7 @@ app.post(["/api/collaboration/geopolitical-flow", "/collaboration/geopolitical-f
     }
 
     if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
-    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
+    if (!dataset_id && !targetDocs.length) { targetDocs = []; }
 
     const result = computeCrossBorderGeopoliticalFlow(
       targetDocs,
@@ -4842,7 +4997,7 @@ app.post("/api/ai/research-gap-matrix", requireApiToken, async (req, res) => {
     }
 
     if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
-    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
+    if (!dataset_id && !targetDocs.length) { targetDocs = []; }
 
     const result = await generateResearchGapMatrix(
       dataset_id || "default",
@@ -4875,7 +5030,7 @@ app.post("/api/ai/corpus-discrepancy", requireApiToken, async (req, res) => {
     }
 
     if (dataset_id && (!datasets.has(dataset_id) || !canAccessDataset(req, datasets.get(dataset_id)))) { return res.status(404).json({ error: "Dataset not found" }); }
-    if (!dataset_id && !targetDocs.length) { targetDocs = initialSeeds["dataset-bio-1"] || []; }
+    if (!dataset_id && !targetDocs.length) { targetDocs = []; }
 
     const result = await generateMultiCorpusDiscrepancyAnalysis(
       dataset_id || "default",

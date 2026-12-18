@@ -30,6 +30,24 @@ interface Props {
   onNavigateToFrontier?: () => void;
 }
 
+const EMPTY_THEMATIC_OUTPUT: ThematicEvolutionOutput = {
+  periods: [],
+  nodes: [],
+  links: [],
+  summary: {
+    totalPeriods: 0,
+    totalThemes: 0,
+    totalLinks: 0,
+    yearSpan: "?",
+    totalDocuments: 0,
+    averageStability: 0,
+    continuationsCount: 0,
+    splitsCount: 0,
+    mergesCount: 0,
+  },
+  transitionMatrix: [],
+};
+
 const getPreferredThematicDatasetId = (datasets: Dataset[]) => {
   const thematicReadyDataset = datasets.find((d) => (d.record_count || 0) >= 2);
   return thematicReadyDataset?.id || datasets[0]?.id || "";
@@ -80,6 +98,133 @@ export function ThematicEvolutionStudio({
   const [inclusionThreshold, setInclusionThreshold] = useState<number>(0.12);
   const [maxThemesPerSlice, setMaxThemesPerSlice] = useState<number>(5);
   const [trajectoryFilter, setTrajectoryFilter] = useState<string>("all");
+  // Keyword Thesaurus / Synonym Merge Step
+  const [showThesaurus, setShowThesaurus] = useState<boolean>(false);
+  const [thesaurusRulesText, setThesaurusRulesText] = useState<string>("");
+  const [stopKeywordsText, setStopKeywordsText] = useState<string>("");
+  const [appliedThesaurusVersion, setAppliedThesaurusVersion] = useState<number>(0);
+  const [kwSearch, setKwSearch] = useState<string>("");
+  const [selectedKws, setSelectedKws] = useState<string[]>([]);
+  const [canonicalTarget, setCanonicalTarget] = useState<string>("");
+
+  const availableKeywords: Array<{ keyword: string; count: number }> = useMemo(() => {
+    const fromApi = (data as { availableKeywords?: Array<{ keyword: string; count: number }> } | null)?.availableKeywords;
+    if (Array.isArray(fromApi) && fromApi.length > 0) return fromApi;
+    const freq = new Map<string, number>();
+    for (const node of data?.nodes || []) {
+      const weight = Number(node?.docCount || 1);
+      for (const kw of node?.keywords || []) {
+        const clean = String(kw || "").trim().toLowerCase();
+        if (clean.length > 1) freq.set(clean, (freq.get(clean) || 0) + weight);
+      }
+    }
+    return Array.from(freq.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([keyword, count]) => ({ keyword, count }));
+  }, [data]);
+
+  const parsedThesaurus = useMemo(() => {
+    const synonymMap: Record<string, string> = {};
+    const ruleLines: string[] = [];
+    for (const rawLine of thesaurusRulesText.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#") || !line.includes("=>")) continue;
+      const [left, right] = line.split("=>");
+      const canonical = (right || "").trim().toLowerCase();
+      if (!canonical) continue;
+      const variants = (left || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean);
+      if (variants.length === 0) continue;
+      ruleLines.push(`${variants.join(", ")} => ${canonical}`);
+      for (const v of variants) synonymMap[v] = canonical;
+    }
+    const stopKeywords = Array.from(
+      new Set(
+        stopKeywordsText
+          .split(/[,\r?\n]+/)
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
+    return { synonymMap, stopKeywords, ruleLines };
+  }, [thesaurusRulesText, stopKeywordsText]);
+
+  const toggleSelectKw = (kw: string) => {
+    setSelectedKws((prev) => {
+      const exists = prev.includes(kw);
+      const next = exists ? prev.filter((item) => item !== kw) : [...prev, kw];
+      if (!exists && prev.length === 0) {
+        setCanonicalTarget(kw);
+      } else if (next.length === 0) {
+        setCanonicalTarget("");
+      } else if (exists && canonicalTarget === kw) {
+        setCanonicalTarget(next[0]);
+      }
+      return next;
+    });
+  };
+
+  const handleMergeSelected = () => {
+    const canonical = (canonicalTarget || selectedKws[0] || "").trim().toLowerCase();
+    if (!canonical) return;
+    const variants = selectedKws.filter((k) => k !== canonical);
+    if (variants.length === 0) return;
+    const newLine = `${variants.join(", ")} => ${canonical}`;
+    setThesaurusRulesText((prev) => (prev.trim() ? `${prev.trim()}\n${newLine}` : newLine));
+    setSelectedKws([]);
+    setCanonicalTarget("");
+  };
+
+  const handleExcludeKeywords = (kws: string[]) => {
+    if (kws.length === 0) return;
+    const merged = Array.from(new Set([...parsedThesaurus.stopKeywords, ...kws.map((k) => k.toLowerCase())]));
+    setStopKeywordsText(merged.join(", "));
+    setSelectedKws((prev) => prev.filter((k) => !kws.includes(k)));
+  };
+
+  const handleRemoveRuleLine = (idxToRemove: number) => {
+    const nextLines = parsedThesaurus.ruleLines.filter((_, idx) => idx !== idxToRemove);
+    setThesaurusRulesText(nextLines.join("\n"));
+  };
+
+  const handleRemoveStopKw = (kwToRemove: string) => {
+    const nextStops = parsedThesaurus.stopKeywords.filter((k) => k !== kwToRemove);
+    setStopKeywordsText(nextStops.join(", "));
+  };
+
+  const filteredAvailableKeywords = useMemo(() => {
+    const q = kwSearch.trim().toLowerCase();
+    if (!q) return availableKeywords;
+    return availableKeywords.filter((item) => item.keyword.includes(q));
+  }, [availableKeywords, kwSearch]);
+
+  const parseThesaurus = () => {
+    const synonymMap: Record<string, string> = {};
+    for (const rawLine of thesaurusRulesText.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#") || !line.includes("=>")) continue;
+      const [left, right] = line.split("=>");
+      const canonical = (right || "").trim().toLowerCase();
+      if (!canonical) continue;
+      for (const variant of (left || "").split(",")) {
+        const v = variant.trim().toLowerCase();
+        if (v) synonymMap[v] = canonical;
+      }
+    }
+    const stopKeywords = stopKeywordsText
+      .split(/[,\r?\n]+/)
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    return { synonymMap, stopKeywords };
+  };
+
+  const loadDefaultAiPresets = () => {
+    setThesaurusRulesText([
+      "ai, artificial-intelligence => artificial intelligence",
+      "llm, llms, large language model, large language models (llms) => large language models",
+      "generative ai => generative artificial intelligence",
+    ].join("\n"));
+    setStopKeywordsText("large, models");
+  };
   const [searchKeyword, setSearchKeyword] = useState<string>("");
 
   // Subtabs
@@ -97,6 +242,13 @@ export function ThematicEvolutionStudio({
 
   // Fetch or calculate Thematic Evolution
   const fetchEvolution = async () => {
+    const targetDatasetId = selectedDsId || activeDatasetId;
+    if (!datasets || datasets.length === 0 || !targetDatasetId) {
+      setData(EMPTY_THEMATIC_OUTPUT);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -119,6 +271,7 @@ export function ThematicEvolutionStudio({
           minKeywordFreq,
           inclusionThreshold,
           maxThemesPerSlice,
+          ...parseThesaurus(),
         }),
       });
 
@@ -156,6 +309,7 @@ export function ThematicEvolutionStudio({
     minKeywordFreq,
     inclusionThreshold,
     maxThemesPerSlice,
+    appliedThesaurusVersion,
   ]);
 
   // Computed layout for Sankey diagram
@@ -841,6 +995,216 @@ export function ThematicEvolutionStudio({
           </div>
         </div>
       </Card>
+
+      {/* Pre-Analysis Keyword Thesaurus (Synonym Merge) */}
+      <div className="rounded-2xl border border-border-default bg-surface-canvas p-3 shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowThesaurus((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-ink-primary hover:text-brand-600"
+          >
+            <span>{showThesaurus ? "\u25BC" : "\u25B6"}</span>
+            <span>Keyword Thesaurus &amp; Synonym Merging (Click to Merge / Exclude)</span>
+            {(parsedThesaurus.ruleLines.length > 0 || parsedThesaurus.stopKeywords.length > 0) && (
+              <span className="rounded-full border border-status-success-border bg-status-success-bg px-2 py-0.5 text-[10px] font-bold text-status-success-text">
+                {parsedThesaurus.ruleLines.length} merges &middot; {parsedThesaurus.stopKeywords.length} excluded
+              </span>
+            )}
+          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                loadDefaultAiPresets();
+                setShowThesaurus(true);
+              }}
+              className="cursor-pointer rounded-lg border border-border-default bg-surface-subtle px-2.5 py-1 text-[11px] font-semibold text-ink-secondary hover:text-ink-primary"
+            >
+              Load AI/LLM Presets
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppliedThesaurusVersion((v) => v + 1)}
+              className="cursor-pointer rounded-lg bg-brand-500 px-3 py-1 text-[11px] font-bold text-white hover:bg-brand-600"
+            >
+              Apply &amp; Re-run
+            </button>
+          </div>
+        </div>
+
+        {showThesaurus && (
+          <div className="mt-3 grid grid-cols-1 gap-4 border-t border-border-subtle pt-3 lg:grid-cols-3">
+            {/* Column 1-2: Clickable Keyword List */}
+            <div className="space-y-2.5 lg:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] font-bold text-ink-secondary">
+                  Corpus Keywords ({filteredAvailableKeywords.length}) &mdash; Click keywords to select for merge
+                </div>
+                <input
+                  type="text"
+                  value={kwSearch}
+                  onChange={(e) => setKwSearch(e.target.value)}
+                  placeholder="Filter keywords..."
+                  className="w-48 rounded-lg border border-border-default bg-surface-subtle/50 px-2.5 py-1 text-xs text-ink-primary focus:border-brand-500 focus:outline-none"
+                />
+              </div>
+
+              {selectedKws.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-500/30 bg-brand-500/5 p-2">
+                  <span className="text-[11px] font-bold text-brand-700">
+                    {selectedKws.length} selected &rarr; Merge into:
+                  </span>
+                  <input
+                    type="text"
+                    value={canonicalTarget}
+                    onChange={(e) => setCanonicalTarget(e.target.value)}
+                    placeholder="Canonical term"
+                    className="w-44 rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-xs font-semibold text-ink-primary focus:border-brand-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={selectedKws.filter((k) => k !== canonicalTarget.trim().toLowerCase()).length === 0}
+                    onClick={handleMergeSelected}
+                    className="cursor-pointer rounded-lg bg-brand-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Merge Selected
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExcludeKeywords(selectedKws)}
+                    className="cursor-pointer rounded-lg border border-status-danger-border bg-status-danger-bg px-2.5 py-1 text-[11px] font-bold text-status-danger-text"
+                  >
+                    Exclude Selected
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedKws([]);
+                      setCanonicalTarget("");
+                    }}
+                    className="cursor-pointer rounded-lg px-2 py-1 text-[11px] font-semibold text-ink-muted hover:text-ink-primary"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+
+              <div className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-border-default bg-surface-subtle/30 p-2.5">
+                {filteredAvailableKeywords.length === 0 ? (
+                  <div className="py-4 text-xs text-ink-muted">No keywords found for this dataset or filter.</div>
+                ) : (
+                  filteredAvailableKeywords.map(({ keyword, count }) => {
+                    const isSelected = selectedKws.includes(keyword);
+                    const mappedTo = parsedThesaurus.synonymMap[keyword];
+                    const isExcluded = parsedThesaurus.stopKeywords.includes(keyword);
+                    return (
+                      <div
+                        key={keyword}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] transition-colors ${
+                          isSelected
+                            ? "border-brand-500 bg-brand-500 text-white font-bold shadow-xs"
+                            : isExcluded
+                            ? "border-status-danger-border/60 bg-status-danger-bg/50 text-status-danger-text line-through opacity-75"
+                            : mappedTo
+                            ? "border-status-success-border bg-status-success-bg/60 text-status-success-text font-semibold"
+                            : "border-border-default bg-surface-canvas text-ink-primary hover:border-brand-500/60"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectKw(keyword)}
+                          className="inline-flex cursor-pointer items-center gap-1 text-left"
+                          title={mappedTo ? `Merged into: ${mappedTo}` : isExcluded ? "Excluded" : "Click to select"}
+                        >
+                          <span>{keyword}</span>
+                          <span className={`tabular-metrics text-[10px] ${isSelected ? "text-white/80" : "text-ink-muted"}`}>
+                            ({count})
+                          </span>
+                          {mappedTo && !isSelected && (
+                            <span className="text-[10px] font-mono">&rarr; {mappedTo}</span>
+                          )}
+                        </button>
+                        {!isExcluded && (
+                          <button
+                            type="button"
+                            onClick={() => handleExcludeKeywords([keyword])}
+                            title="Exclude keyword"
+                            className={`ml-0.5 cursor-pointer rounded px-1 text-[10px] font-bold ${
+                              isSelected
+                                ? "text-white/80 hover:bg-white/20 hover:text-white"
+                                : "text-ink-muted hover:bg-status-danger-bg hover:text-status-danger-text"
+                            }`}
+                          >&times;</button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Column 3: Active Rules & Excluded List */}
+            <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-subtle/30 p-3">
+              <div>
+                <div className="text-[11px] font-bold text-ink-secondary">
+                  Active Merge Rules ({parsedThesaurus.ruleLines.length})
+                </div>
+                {parsedThesaurus.ruleLines.length === 0 ? (
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    Select 2+ keywords on the left and click &quot;Merge Selected&quot;.
+                  </p>
+                ) : (
+                  <div className="mt-1.5 max-h-28 space-y-1 overflow-y-auto">
+                    {parsedThesaurus.ruleLines.map((rule, idx) => (
+                      <div
+                        key={`${rule}-${idx}`}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border-default bg-surface-canvas px-2 py-1 text-[11px]"
+                      >
+                        <span className="truncate font-mono text-ink-primary" title={rule}>{rule}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRuleLine(idx)}
+                          className="cursor-pointer font-bold text-ink-muted hover:text-status-danger-text"
+                          title="Remove rule"
+                        >&times;</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-border-subtle pt-2">
+                <div className="text-[11px] font-bold text-ink-secondary">
+                  Excluded Keywords ({parsedThesaurus.stopKeywords.length})
+                </div>
+                {parsedThesaurus.stopKeywords.length === 0 ? (
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    Click ? on any keyword to exclude it.
+                  </p>
+                ) : (
+                  <div className="mt-1.5 flex max-h-20 flex-wrap gap-1 overflow-y-auto">
+                    {parsedThesaurus.stopKeywords.map((kw) => (
+                      <span
+                        key={kw}
+                        className="inline-flex items-center gap-1 rounded-md border border-status-danger-border bg-status-danger-bg px-2 py-0.5 text-[10px] font-bold text-status-danger-text"
+                      >
+                        {kw}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveStopKw(kw)}
+                          className="cursor-pointer hover:opacity-70"
+                          title="Restore keyword"
+                        >&times;</button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Navigation Sub-Tabs */}
       <div className="flex flex-wrap border-b border-border-default">
@@ -1628,7 +1992,49 @@ export function ThematicEvolutionStudio({
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-border-default bg-surface-subtle/40 p-4"><div className="mb-3 flex items-center justify-between"><span className="text-xs font-bold text-ink-primary">2D Callon Strategic Map (Centrality vs. Density)</span><span className="text-[11px] text-ink-muted">Bubble size = Document count • Click node to inspect</span></div><svg viewBox="0 0 760 360" className="h-80 w-full rounded-xl border border-border-default bg-surface-canvas"><line x1="380" y1="20" x2="380" y2="340" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="5,5" /><line x1="40" y1="180" x2="720" y2="180" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="5,5" /><text x="710" y="36" textAnchor="end" className="fill-emerald-700 text-[10px] font-bold">Q1: MOTOR THEMES (High C, High D)</text><text x="50" y="36" textAnchor="start" className="fill-indigo-700 text-[10px] font-bold">Q2: NICHE THEMES (Low C, High D)</text><text x="50" y="330" textAnchor="start" className="fill-amber-700 text-[10px] font-bold">Q3: EMERGING / DECLINING (Low C, Low D)</text><text x="710" y="330" textAnchor="end" className="fill-sky-700 text-[10px] font-bold">Q4: BASIC / TRANSVERSAL (High C, Low D)</text><text x="380" y="354" textAnchor="middle" className="fill-slate-500 text-[10px] font-semibold">CALLON CENTRALITY (External Cohesion) →</text><text x="16" y="180" textAnchor="middle" transform="rotate(-90 16 180)" className="fill-slate-500 text-[10px] font-semibold">CALLON DENSITY (Internal Cohesion) →</text>{(() => { const maxC = Math.max(1, ...data.nodes.map((x) => x.rawCentrality || 0)); const maxD = Math.max(1, ...data.nodes.map((x) => x.rawDensity || 0)); return data.nodes.map((n) => { const cx = 65 + ((n.rawCentrality || 0) / maxC) * 630; const cy = 315 - ((n.rawDensity || 0) / maxD) * 270; const r = Math.min(26, Math.max(8, 6 + Math.sqrt(n.docCount || 1) * 2.5)); const fill = n.quadrantCode === "Q1" ? "#0D9488" : n.quadrantCode === "Q2" ? "#6366F1" : n.quadrantCode === "Q3" ? "#D97706" : "#315C7C"; return (<g key={n.id} className="cursor-pointer" onClick={() => { setSelectedNodeId(n.id); setActiveSubTab("sankey"); }}><circle cx={cx} cy={cy} r={r} fill={fill} fillOpacity="0.22" stroke={fill} strokeWidth="2" /><text x={cx} y={cy + 3} textAnchor="middle" className="fill-slate-800 text-[9px] font-bold">{(n.name || "").slice(0, 18)} ({n.periodLabel})</text><title>{n.name} | {n.periodLabel} | Docs: {n.docCount} | C: {n.rawCentrality} | D: {n.rawDensity}</title></g>); }); })()}</svg></div>
+              <div className="rounded-2xl border border-border-default bg-surface-subtle/40 p-4"><div className="mb-3 flex items-center justify-between"><span className="text-xs font-bold text-ink-primary">2D Callon Strategic Map (Centrality vs. Density)</span><span className="text-[11px] text-ink-muted">Bubble size = Document count • Click node to inspect</span></div><svg viewBox="0 0 760 360" className="h-80 w-full rounded-xl border border-border-default bg-surface-canvas"><line x1="380" y1="20" x2="380" y2="340" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="5,5" /><line x1="40" y1="180" x2="720" y2="180" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="5,5" /><text x="710" y="36" textAnchor="end" className="fill-emerald-700 text-[10px] font-bold">Q1: MOTOR THEMES (High C, High D)</text><text x="50" y="36" textAnchor="start" className="fill-indigo-700 text-[10px] font-bold">Q2: NICHE THEMES (Low C, High D)</text><text x="50" y="330" textAnchor="start" className="fill-amber-700 text-[10px] font-bold">Q3: EMERGING / DECLINING (Low C, Low D)</text><text x="710" y="330" textAnchor="end" className="fill-sky-700 text-[10px] font-bold">Q4: BASIC / TRANSVERSAL (High C, Low D)</text><text x="380" y="354" textAnchor="middle" className="fill-slate-500 text-[10px] font-semibold">CALLON CENTRALITY (External Cohesion) →</text><text x="16" y="180" textAnchor="middle" transform="rotate(-90 16 180)" className="fill-slate-500 text-[10px] font-semibold">CALLON DENSITY (Internal Cohesion) →</text>{(() => {
+  const byQuadrant: Record<"Q1" | "Q2" | "Q3" | "Q4", typeof data.nodes> = { Q1: [], Q2: [], Q3: [], Q4: [] };
+  for (const n of data.nodes) {
+    const q = n.quadrantCode === "Q1" || n.quadrantCode === "Q2" || n.quadrantCode === "Q3" ? n.quadrantCode : "Q4";
+    byQuadrant[q].push(n);
+  }
+  const boxes = {
+    Q1: { xMin: 420, xMax: 690, yMin: 60, yMax: 155, fill: "#0D9488" },
+    Q2: { xMin: 75,  xMax: 340, yMin: 60, yMax: 155, fill: "#6366F1" },
+    Q3: { xMin: 75,  xMax: 340, yMin: 205, yMax: 300, fill: "#D97706" },
+    Q4: { xMin: 420, xMax: 690, yMin: 205, yMax: 300, fill: "#315C7C" },
+  };
+  const positioned: Array<{ n: (typeof data.nodes)[number]; cx: number; cy: number; fill: string }> = [];
+  for (const q of ["Q1", "Q2", "Q3", "Q4"] as const) {
+    const list = byQuadrant[q];
+    const b = boxes[q];
+    const sortedC = [...list].sort((a, z) => (a.rawCentrality || 0) - (z.rawCentrality || 0));
+    const sortedD = [...list].sort((a, z) => (a.rawDensity || 0) - (z.rawDensity || 0));
+    const rankC = new Map(sortedC.map((n, i) => [n.id, i]));
+    const rankD = new Map(sortedD.map((n, i) => [n.id, i]));
+    const denom = Math.max(1, list.length - 1);
+    for (const n of list) {
+      const rx = list.length === 1 ? 0.5 : (rankC.get(n.id) ?? 0) / denom;
+      const ry = list.length === 1 ? 0.5 : (rankD.get(n.id) ?? 0) / denom;
+      const cx = b.xMin + rx * (b.xMax - b.xMin);
+      const cy = b.yMax - ry * (b.yMax - b.yMin);
+      positioned.push({ n, cx, cy, fill: b.fill });
+    }
+  }
+  return positioned.map(({ n, cx, cy, fill }) => {
+    const r = Math.min(20, Math.max(7, 5 + Math.sqrt(n.docCount || 1) * 1.4));
+    const labelY = cy + r + 10;
+    return (
+      <g key={n.id} className="cursor-pointer" onClick={() => { setSelectedNodeId(n.id); setActiveSubTab("sankey"); }}>
+        <circle cx={cx} cy={cy} r={r} fill={fill} fillOpacity="0.22" stroke={fill} strokeWidth="2" />
+        <text x={cx} y={labelY} textAnchor="middle" className="fill-slate-800 text-[8.5px] font-bold">
+          {(n.name || "").slice(0, 16)} ({n.periodLabel})
+        </text>
+        <title>{n.name} | {n.periodLabel} | Docs: {n.docCount} | C: {n.rawCentrality} | D: {n.rawDensity}</title>
+      </g>
+    );
+  });
+})()}</svg></div>
 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
                 {/* Motor Themes */}
