@@ -149,6 +149,7 @@ const SECTION_LABELS: Record<NavItem["section"], string> = {
 
 interface Props {
   isAdmin?: boolean;
+  defaultProfileMenuOpen?: boolean;
   activeTab: NavTab;
   onChangeTab: (tab: NavTab) => void;
   project?: Project;
@@ -171,6 +172,7 @@ function BrandMark() {
 
 export function Sidebar({
   isAdmin = false,
+  defaultProfileMenuOpen = false,
   activeTab,
   onChangeTab,
   mobileOpen,
@@ -178,7 +180,7 @@ export function Sidebar({
   onRequestPasswordChange,
 }: Props) {
   const { user, logout } = useAuth();
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(defaultProfileMenuOpen);
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 

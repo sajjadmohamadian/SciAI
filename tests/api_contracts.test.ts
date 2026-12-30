@@ -101,7 +101,7 @@ describe("API Contracts & Analysis Route Aliases Suite", () => {
       assert.equal(json.status, "completed");
       assert.equal(json.capability_id, "publication.year_distribution");
       assert(Array.isArray(json.result?.records));
-      assert.equal(getAnalysisById(json.id), null, "Executed results must not be saved to SQLite");
+      assert.ok(getAnalysisById(json.id), "Executed results must be persisted to SQLite (BUG-10)");
     });
 
     test("POST /api/analysis/run (singular alias) produces equivalent response structure", async () => {

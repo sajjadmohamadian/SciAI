@@ -14,13 +14,13 @@ afterEach(() => { globalThis.fetch = originalFetch; });
 describe("session-aware browser requests", () => {
   test("navigation preserves reports and AI while hiding administration from users and local mode", () => {
     for (const isAdmin of [false, true]) {
-      const html = renderToStaticMarkup(createElement(AuthProvider, null, createElement(Sidebar, { activeTab: "overview", onChangeTab: () => {}, isAdmin })));
+      const html = renderToStaticMarkup(createElement(AuthProvider, null, createElement(Sidebar, { activeTab: "overview", onChangeTab: () => {}, isAdmin, defaultProfileMenuOpen: true })));
       assert(html.includes("Reports &amp; Exports"));
       assert(html.includes("AI-Assisted Interpretation"));
       assert(html.includes("Dataset &amp; Corpus Pipeline"));
       assert.equal(html.includes("Workspace Administration"), isAdmin);
     }
-    const local = renderToStaticMarkup(createElement(AuthProvider, null, createElement(Sidebar, { activeTab: "overview", onChangeTab: () => {} })));
+    const local = renderToStaticMarkup(createElement(AuthProvider, null, createElement(Sidebar, { activeTab: "overview", onChangeTab: () => {}, defaultProfileMenuOpen: true })));
     assert.equal(local.includes("Workspace Administration"), false);
   });
   test("attaches in-memory CSRF only to same-origin mutations with every header representation", async () => {
