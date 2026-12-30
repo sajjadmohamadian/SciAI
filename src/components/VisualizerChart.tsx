@@ -405,7 +405,7 @@ export function VisualizerChart({ capabilityId, records }: VisualizerProps) {
               <XAxis dataKey="citations" stroke="#64748b" fontSize={11} label={{ value: "Citations per Paper", position: "insideBottom", offset: -8, fontSize: 11 }} />
               <YAxis stroke="#64748b" fontSize={11} />
               <Tooltip />
-              <Bar dataKey="papers" name="Papers" fill="#315C7C" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="papers" name="Papers" fill="#003b70" radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>

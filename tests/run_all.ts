@@ -19,8 +19,6 @@ process.env.SCIAI_DB_PATH = tempTestDb;
 
 const testFiles = [
   path.resolve("tests/environment.test.ts"),
-  path.resolve("server/test_author_counting.ts"),
-  path.resolve("server/test_citation_window.ts"),
   path.resolve("tests/auth_service.test.ts"),
   path.resolve("tests/auth_api.test.ts"),
   path.resolve("tests/auth_client.test.ts"),

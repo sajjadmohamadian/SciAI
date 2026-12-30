@@ -544,10 +544,8 @@ export function DescriptiveAnalyticsStudio({
       const scopusAgencies: string[] = [];
       const scopusGrants: string[] = [];
       if (scopusFundingRaw) {
-        // ??????? ??? ?????? ???? ? ????? ???? ?? ??? Scopus Funding Details / Texts
         const parts = scopusFundingRaw.split(/[;|]/).map((p) => p.trim()).filter(Boolean);
         for (const part of parts) {
-          // ????? ???? Scopus: Agency Name: Grant1, Grant2 ?? Agency Name (Grant1)
           const colonIdx = part.indexOf(":");
           if (colonIdx > 2) {
             const agName = part.slice(0, colonIdx).trim();
@@ -1110,8 +1108,8 @@ export function DescriptiveAnalyticsStudio({
                     >
                       <defs>
                         <linearGradient id="colorArticles" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#315C7C" stopOpacity={0.35} />
-                          <stop offset="95%" stopColor="#315C7C" stopOpacity={0.0} />
+                          <stop offset="5%" stopColor="#003b70" stopOpacity={0.35} />
+                          <stop offset="95%" stopColor="#003b70" stopOpacity={0.0} />
                         </linearGradient>
                       </defs>
 
@@ -1132,7 +1130,7 @@ export function DescriptiveAnalyticsStudio({
                       <Area
                         type="monotone"
                         dataKey="articles"
-                        stroke="#315C7C"
+                        stroke="#003b70"
                         fillOpacity={1}
                         fill="url(#colorArticles)"
                         name="Published Documents"
@@ -1356,7 +1354,7 @@ export function DescriptiveAnalyticsStudio({
                       <Legend />
                       <Bar
                         dataKey="observedCount"
-                        fill="#315C7C"
+                        fill="#003b70"
                         name="Observed Authors"
                         radius={[4, 4, 0, 0]}
                       />
@@ -1483,7 +1481,7 @@ export function DescriptiveAnalyticsStudio({
                       <Area
                         type="monotone"
                         dataKey="cumulativeArticles"
-                        stroke="#315C7C"
+                        stroke="#003b70"
                         fill="#89B2D1"
                         fillOpacity={0.35}
                         name="Cumulative Documents"

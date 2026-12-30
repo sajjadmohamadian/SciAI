@@ -1227,7 +1227,7 @@ export function EntityExplorerStudio({
                                 }}
                               />
 
-                              <Bar dataKey="articles" fill="#315C7C" radius={[4, 4, 0, 0]} />
+                              <Bar dataKey="articles" fill="#003b70" radius={[4, 4, 0, 0]} />
                             </BarChart>
                           </ResponsiveContainer>
                         </div>

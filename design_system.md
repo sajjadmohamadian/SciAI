@@ -7,11 +7,11 @@
 
 ## 1. Color Architecture
 
-SciAI uses a calm, high-contrast **Scientific Editorial** palette anchored by Steel Petrol Blue (`#315C7C`) and Warm Alabaster (`#F7F8F6`) instead of generic `slate-*` grays.
+SciAI uses a calm, high-contrast **Scientific Editorial** palette anchored by Steel Petrol Blue (`#003b70`) and Warm Alabaster (`#F7F8F6`) instead of generic `slate-*` grays.
 
 | Token (`@theme`) | Hex | Usage |
 | :--- | :--- | :--- |
-| `brand-500` | `#315C7C` | Primary CTA buttons, active sidebar items, active tabs, focus rings |
+| `brand-500` | `#003b70` | Primary CTA buttons, active sidebar items, active tabs, focus rings |
 | `brand-600` | `#284C67` | Primary button hover state |
 | `surface-canvas` | `#FFFFFF` | App shell, data cards, table rows, modals |
 | `surface-subtle` | `#F7F8F6` | Studio containers (`sciai-studio-shell`), empty states, sidebar footer |
@@ -26,7 +26,7 @@ SciAI uses a calm, high-contrast **Scientific Editorial** palette anchored by St
 - **Info (`running`, `processing`):** `#F0F9FF` bg / `#0369A1` text / `#BAE6FD` border
 - **Warning (`partial`, `stale`):** `#FFFBEB` bg / `#B45309` text / `#FDE68A` border
 - **Danger (`failed`, `error`):** `#FFF1F2` bg / `#BE123C` text / `#FECDD3` border
-- **D3 / Recharts Categorical Sequence (6-hue):** `['#315C7C', '#0D9488', '#D97706', '#6366F1', '#E11D48', '#64748B']`
+- **D3 / Recharts Categorical Sequence (6-hue):** `['#003b70', '#0D9488', '#D97706', '#6366F1', '#E11D48', '#64748B']`
 
 ---
 
@@ -65,4 +65,4 @@ SciAI uses a calm, high-contrast **Scientific Editorial** palette anchored by St
 
 1. Replace `src/index.css` with the new `@theme` token file.
 2. Replace `src/components/CommonUI.tsx` with the expanded component library (100% backward-compatible with existing imports).
-3. Gradually replace hardcoded `bg-[#315C7C]`, `text-[#101820]`, `border-[#D8DDD8]`, and `bg-slate-900` buttons across `Sidebar.tsx`, `LoginView.tsx`, `AdminUsersView.tsx`, and the 26 studios with `bg-brand-500`, `text-ink-primary`, `border-border-default`, and `<Button />` / `<Input />` / `<AlertBanner />`.
+3. Gradually replace hardcoded `bg-[#003b70]`, `text-[#101820]`, `border-[#D8DDD8]`, and `bg-slate-900` buttons across `Sidebar.tsx`, `LoginView.tsx`, `AdminUsersView.tsx`, and the 26 studios with `bg-brand-500`, `text-ink-primary`, `border-border-default`, and `<Button />` / `<Input />` / `<AlertBanner />`.

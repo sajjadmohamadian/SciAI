@@ -827,9 +827,9 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                         return (
                           <polygon
                             points={ptsA}
-                            fill="#315C7C"
+                            fill="#003b70"
                             fillOpacity="0.25"
-                            stroke="#315C7C"
+                            stroke="#003b70"
                             strokeWidth="2"
                           />
                         );
@@ -881,7 +881,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
 
                   <div className="mt-2 flex items-center justify-center gap-6 text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="h-3 w-3 rounded-xs bg-[#315C7C]" />
+                      <span className="h-3 w-3 rounded-xs bg-[#003b70]" />
                       <span className="font-bold text-ink-primary">
                         {pA?.name}
                       </span>
@@ -928,7 +928,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                         <div className="space-y-1">
                           <div className="h-2 w-full overflow-hidden rounded-full bg-surface-muted">
                             <div
-                              className="h-full rounded-full bg-[#315C7C] transition-all duration-500"
+                              className="h-full rounded-full bg-[#003b70] transition-all duration-500"
                               style={{ width: `${dim.scoreA}%` }}
                             />
                           </div>
@@ -1787,7 +1787,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
 
                       <div className="flex flex-wrap items-center gap-4 text-xs">
                         <div className="flex items-center gap-1.5">
-                          <span className="h-2.5 w-2.5 rounded-full bg-[#315C7C]" />
+                          <span className="h-2.5 w-2.5 rounded-full bg-[#003b70]" />
                           <span className="font-bold text-ink-primary">
                             {pA?.name} (FA)
                           </span>
@@ -1919,7 +1919,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                               cx={maxDX}
                               cy={maxDYA}
                               r="4"
-                              fill="#315C7C"
+                              fill="#003b70"
                             />
                             <circle
                               cx={maxDX}
@@ -1958,7 +1958,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                             <path
                               d={pathA}
                               fill="none"
-                              stroke="#315C7C"
+                              stroke="#003b70"
                               strokeWidth="2.5"
                             />
                             <path
@@ -1981,7 +1981,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                                     cx={xPos}
                                     cy={scaleY(pt.cdfA)}
                                     r={pt.isMaxD ? "4.5" : "2.5"}
-                                    fill="#315C7C"
+                                    fill="#003b70"
                                     className="transition-all"
                                   />
                                   <circle
@@ -2128,7 +2128,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                                 y="55"
                                 fontSize="10"
                                 fontWeight="bold"
-                                fill="#315C7C"
+                                fill="#003b70"
                               >
                                 {pA?.name.slice(0, 10)}..
                               </text>
@@ -2137,7 +2137,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                                 y1="50"
                                 x2={scaleX(dA.max)}
                                 y2="50"
-                                stroke="#315C7C"
+                                stroke="#003b70"
                                 strokeWidth="1.5"
                               />
                               <line
@@ -2145,7 +2145,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                                 y1="42"
                                 x2={scaleX(dA.min)}
                                 y2="58"
-                                stroke="#315C7C"
+                                stroke="#003b70"
                                 strokeWidth="1.5"
                               />
                               <line
@@ -2153,7 +2153,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                                 y1="42"
                                 x2={scaleX(dA.max)}
                                 y2="58"
-                                stroke="#315C7C"
+                                stroke="#003b70"
                                 strokeWidth="1.5"
                               />
                               <rect
@@ -2166,7 +2166,7 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
                                 height="30"
                                 fill="#548CB8"
                                 fillOpacity="0.3"
-                                stroke="#315C7C"
+                                stroke="#003b70"
                                 strokeWidth="2"
                                 rx="2"
                               />

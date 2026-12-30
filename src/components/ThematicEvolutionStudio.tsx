@@ -609,8 +609,8 @@ export function ThematicEvolutionStudio({
             "bg-status-info-bg text-status-info-text border-status-info-border",
           nodeBorder: "border-status-info-border",
           accentBg: "bg-status-info-text",
-          strokeColor: "#315C7C",
-          gradientFrom: "#315C7C",
+          strokeColor: "#003b70",
+          gradientFrom: "#003b70",
           textAccent: "text-status-info-text",
         };
     }
@@ -1370,7 +1370,7 @@ export function ThematicEvolutionStudio({
                           const c1 = srcNode
                             ? getQuadrantColor(srcNode.quadrantCode)
                                 .gradientFrom
-                            : "#315C7C";
+                            : "#003b70";
                           const c2 = tgtNode
                             ? getQuadrantColor(tgtNode.quadrantCode)
                                 .gradientFrom
@@ -1422,7 +1422,7 @@ export function ThematicEvolutionStudio({
                               d={d}
                               fill={`url(#grad_${link.id})`}
                               stroke={
-                                isHighlighted ? "#315C7C" : "transparent"
+                                isHighlighted ? "#003b70" : "transparent"
                               }
                               strokeWidth={isHighlighted ? 1.5 : 0}
                               opacity={opacity}
@@ -2007,7 +2007,7 @@ export function ThematicEvolutionStudio({
     Q1: { xMin: 420, xMax: 690, yMin: 60, yMax: 155, fill: "#0D9488" },
     Q2: { xMin: 75,  xMax: 340, yMin: 60, yMax: 155, fill: "#6366F1" },
     Q3: { xMin: 75,  xMax: 340, yMin: 205, yMax: 300, fill: "#D97706" },
-    Q4: { xMin: 420, xMax: 690, yMin: 205, yMax: 300, fill: "#315C7C" },
+    Q4: { xMin: 420, xMax: 690, yMin: 205, yMax: 300, fill: "#003b70" },
   };
   const positioned: Array<{ n: (typeof data.nodes)[number]; cx: number; cy: number; fill: string }> = [];
   for (const q of ["Q1", "Q2", "Q3", "Q4"] as const) {

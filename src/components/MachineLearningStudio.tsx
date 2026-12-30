@@ -371,7 +371,7 @@ export function MachineLearningStudio({
     1: {
       bg: "bg-brand-50",
       text: "text-brand-700",
-      fill: "#315C7C",
+      fill: "#003b70",
       border: "border-brand-200",
     },
     2: {
@@ -676,7 +676,7 @@ export function MachineLearningStudio({
                     >
                       <span
                         className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: clusterColors[c]?.fill || "#315C7C" }}
+                        style={{ backgroundColor: clusterColors[c]?.fill || "#003b70" }}
                       />
                       C{c}
                     </button>
@@ -762,7 +762,7 @@ export function MachineLearningStudio({
 
                   {filteredKMeansDocs.map((doc, idx) => {
                     const cId = Number(doc.cluster_id) || 1;
-                    const color = clusterColors[cId]?.fill || "#315C7C";
+                    const color = clusterColors[cId]?.fill || "#003b70";
                     const isSelected = String(doc.id) === selectedDoc?.id;
                     const x = Number(doc.pca_x) || 0;
                     const y = Number(doc.pca_y) || 0;
@@ -825,7 +825,7 @@ export function MachineLearningStudio({
                       <span className="flex min-w-0 items-center gap-1.5 font-bold text-ink-primary">
                         <span
                           className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: clusterColors[cl.id]?.fill || "#315C7C" }}
+                          style={{ backgroundColor: clusterColors[cl.id]?.fill || "#003b70" }}
                         />
                         <span className="truncate">
                           C{cl.id}: {cl.shortName}
@@ -1839,7 +1839,7 @@ export function MachineLearningStudio({
                     {gnnData.nodeEmbeddings.map((node: any) => {
                       const isSelected = selectedGnnNode === node.id;
                       const colors = [
-                        "#315C7C",
+                        "#003b70",
                         "#0D9488",
                         "#D97706",
                         "#E11D48",
@@ -1882,7 +1882,7 @@ export function MachineLearningStudio({
                       Embedding Clusters:
                     </span>
                     {(() => {
-                      const palette = ["#315C7C", "#0D9488", "#D97706", "#7C3AED", "#DC2626"];
+                      const palette = ["#003b70", "#0D9488", "#D97706", "#7C3AED", "#DC2626"];
                       const clusterMap = new Map<number, { count: number; sample: string }>();
                       for (const n of (gnnData?.nodeEmbeddings || []) as Array<any>) {
                         const cid = Number(n.communityGNN ?? 0);

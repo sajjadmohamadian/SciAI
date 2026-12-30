@@ -152,7 +152,7 @@ export function computeNetworkData(
 
   // Design System categorical palette (6-hue sequence + harmonic extensions)
   const clusterColors = [
-    "#315C7C", "#0D9488", "#D97706", "#6366F1", "#E11D48", "#64748B",
+    "#003b70", "#0D9488", "#D97706", "#6366F1", "#E11D48", "#64748B",
     "#284C67", "#047857", "#B45309", "#4F46E5", "#BE123C", "#475569",
     "#548CB8", "#14B8A6", "#F59E0B"
   ];
@@ -1091,7 +1091,7 @@ export function NetworkStudio({
         const pillY = badgeY + 11;
         ctx.roundRect ? ctx.roundRect(pillX, pillY, 38, 16, 4) : ctx.rect(pillX, pillY, 38, 16);
         ctx.fill();
-        ctx.fillStyle = "#315C7C";
+        ctx.fillStyle = "#003b70";
         ctx.font = "bold 9px system-ui, -apple-system, sans-serif";
         ctx.textAlign = "center";
         ctx.fillText("v0.1", pillX + 19, pillY + 11);
@@ -1402,7 +1402,7 @@ export function NetworkStudio({
           .attr("r", "50%");
         grad.append("stop").attr("offset", "0%").attr("stop-color", "#E11D48").attr("stop-opacity", 0.65);
         grad.append("stop").attr("offset", "40%").attr("stop-color", "#D97706").attr("stop-opacity", 0.35);
-        grad.append("stop").attr("offset", "80%").attr("stop-color", "#315C7C").attr("stop-opacity", 0.15);
+        grad.append("stop").attr("offset", "80%").attr("stop-color", "#003b70").attr("stop-opacity", 0.15);
         grad.append("stop").attr("offset", "100%").attr("stop-color", "#ffffff").attr("stop-opacity", 0);
       });
 

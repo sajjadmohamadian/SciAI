@@ -1296,7 +1296,7 @@ export function FrontierDetectionStudio({
 
                           <polyline
                             fill="none"
-                            stroke="#315C7C"
+                            stroke="#003b70"
                             strokeWidth="3"
                             points={curvePoints.join(" ")}
                           />
@@ -1313,7 +1313,7 @@ export function FrontierDetectionStudio({
                                   cy={cy}
                                   r={isAwakening ? 6 : 4}
                                   fill={
-                                    p.phase === "sleep" ? "#D97706" : "#315C7C"
+                                    p.phase === "sleep" ? "#D97706" : "#003b70"
                                   }
                                   stroke="#ffffff"
                                   strokeWidth="2"
@@ -1323,7 +1323,7 @@ export function FrontierDetectionStudio({
                                     x={cx}
                                     y={cy - 12}
                                     textAnchor="middle"
-                                    fill="#315C7C"
+                                    fill="#003b70"
                                     fontSize="10"
                                     fontWeight="bold"
                                   >
