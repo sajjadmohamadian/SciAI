@@ -43,9 +43,9 @@ function normalizeEmail(email: string): string {
   if (!EMAIL_RE.test(normalized) || normalized.length > 320) throw new Error("A valid email address is required");
   return normalized;
 }
-function boundedPassword(password: unknown): password is string { return typeof password === "string" && password.length >= 12 && password.length <= 256; }
+function boundedPassword(password: unknown): password is string { return typeof password === "string" && password.length >= 8 && password.length <= 256; }
 function requirePassword(password: string): void {
-  if (!boundedPassword(password)) throw new Error("Password must be between 12 and 256 characters");
+  if (typeof password !== "string" || password.length < 12 || password.length > 256) throw new Error("Password must be between 12 and 256 characters");
 }
 function derive(password: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (error, key) => error ? reject(error) : resolve(key)));
