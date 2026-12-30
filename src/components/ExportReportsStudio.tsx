@@ -605,7 +605,7 @@ ${blocksMd}
                           type="button"
                           variant={isSelected ? "primary" : "secondary"}
                           size="sm"
-                          loading={downloading === `pkg_${pkg.id}`}
+                          loading={downloading === "word" && selectedPackage === pkg.id}
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelectedPackage(pkg.id);

@@ -668,7 +668,7 @@ export class ScientometricEngine {
     return Object.entries(authorCounts)
       .map(([author, stat]) => {
         const docCredit = mode === "fractional" ? Number(stat.credit.toFixed(4)) : stat.credit;
-        const avgCitations = Number((stat.citations / Math.max(1e-6, stat.credit)).toFixed(2));
+        const avgCitations = Number((stat.citations / Math.max(1, stat.rawDocCount)).toFixed(2));
         return {
           author,
           documents: docCredit,
@@ -1537,6 +1537,7 @@ export class ScientometricEngine {
     let singleAuthorDocs = 0;
     let multiAuthorDocs = 0;
     let totalAuthorsInMulti = 0;
+    let sumInvAuthors = 0;
     let totalAssignedCredit = 0;
     let totalExcludedDocs = 0;
     const allAuthors = new Set<string>();
@@ -1549,6 +1550,7 @@ export class ScientometricEngine {
       }
 
       totalAssignedCredit += totalDocumentCredit;
+      sumInvAuthors += 1 / validAuthorCount;
 
       for (const { author } of credits) {
         allAuthors.add(author.toLowerCase());
@@ -1568,7 +1570,7 @@ export class ScientometricEngine {
     // Degree of Collaboration (DC) = Nm / (Nm + Ns) (Subramanyam, 1983)
     const degreeOfCollaboration = totalValidDocs > 0 ? Number((multiAuthorDocs / totalValidDocs).toFixed(3)) : 0;
     // Collaboration Coefficient (CC) (Ajiferuke et al., 1988)
-    const collaborationCoefficient = totalValidDocs > 0 ? Number(((multiAuthorDocs / totalValidDocs) * (1 - 1 / Math.max(1, collaborationIndex))).toFixed(3)) : 0;
+    const collaborationCoefficient = totalValidDocs > 0 ? Number((1 - sumInvAuthors / totalValidDocs).toFixed(3)) : 0;
 
     const records: ResultRecord[] = [
       { metric: "total_valid_documents", value: totalValidDocs },
@@ -1618,7 +1620,7 @@ export class ScientometricEngine {
       const cit = doc.citations || 0;
       const authors = doc.authors || [];
       const totalAuthorsInDoc = Math.max(1, authors.length);
-      const corrAuthor = (doc as any).corresponding_author || (doc as any).RP || (authors.length > 0 ? authors[authors.length - 1] : "");
+      const corrAuthor = String((doc as any).corresponding_author || (doc as any).RP || "").trim();
 
       for (let idx = 0; idx < authors.length; idx++) {
         const author = authors[idx];
@@ -1629,7 +1631,7 @@ export class ScientometricEngine {
         }
 
         const isFirst = idx === 0;
-        const isCorr = (corrAuthor && corrAuthor.toLowerCase().includes(author.toLowerCase())) || (idx === authors.length - 1 && authors.length > 1);
+        const isCorr = Boolean(corrAuthor && corrAuthor.toLowerCase().includes(author.toLowerCase()));
 
         authorStats[author].entries.push({
           citations: cit,
@@ -1694,9 +1696,10 @@ export class ScientometricEngine {
         }
       }
 
-      // 5. Individual h-index (Batista et al. 2006): h_I = h^2 / total_authors
-      const avgCoauthors = entries.reduce((acc, e) => acc + (e.coauthorCount + 1), 0) / Math.max(1, docCount);
-      const individualHIndex = Number(((hIndex * hIndex) / (avgCoauthors * hIndex || 1)).toFixed(2));
+      // 5. Individual h-index (Batista et al. 2006): h_I = h^2 / total_authors_in_h_core
+      const sortedEntries = [...entries].sort((a, b) => b.citations - a.citations);
+      const hCoreTotalAuthors = sortedEntries.slice(0, hIndex).reduce((acc, e) => acc + (e.coauthorCount + 1), 0);
+      const individualHIndex = hIndex > 0 && hCoreTotalAuthors > 0 ? Number(((hIndex * hIndex) / hCoreTotalAuthors).toFixed(2)) : 0;
 
       // 6. Academic career span & m-quotient (Hirsch 2005)
       const firstYear = Math.min(...data.years);
@@ -1724,9 +1727,10 @@ export class ScientometricEngine {
       const corrAuthorDocs = corrAuthorEntries.length;
       const middleAuthorDocs = middleAuthorEntries.length;
 
+      const leadEntries = entries.filter((e) => e.isFirstAuthor || e.isCorrespondingAuthor);
       const firstAuthorShare = Number(((firstAuthorDocs / Math.max(1, docCount)) * 100).toFixed(1));
       const corrAuthorShare = Number(((corrAuthorDocs / Math.max(1, docCount)) * 100).toFixed(1));
-      const leadershipRatio = Number((((firstAuthorDocs + corrAuthorDocs) / Math.max(1, docCount)) * 100).toFixed(1));
+      const leadershipRatio = Number(((leadEntries.length / Math.max(1, docCount)) * 100).toFixed(1));
 
       // First-author specific h-index
       const firstAuthorCits = firstAuthorEntries.map((e) => e.citations).sort((a, b) => b - a);
@@ -1736,15 +1740,16 @@ export class ScientometricEngine {
         else break;
       }
 
-      // Lead citations ratio
-      const leadCits = firstAuthorEntries.reduce((acc, e) => acc + e.citations, 0) +
-                       corrAuthorEntries.reduce((acc, e) => acc + e.citations, 0);
+      // Lead citations ratio (deduplicated union of first and corresponding author entries)
+      const leadCits = leadEntries.reduce((acc, e) => acc + e.citations, 0);
       const leadCitationsRatio = Number(((leadCits / Math.max(1, totalCit)) * 100).toFixed(1));
 
       const isHighImpactLeader = hgIndex >= 3 && leadershipRatio >= 40;
 
       results.push({
         author,
+        documents: docCount,
+        total_citations: totalCit,
         h_index: hIndex,
         g_index: gIndex,
         hg_index: hgIndex,
@@ -1806,7 +1811,14 @@ export class ScientometricEngine {
     const scpAvg = scpDocs.length > 0 ? Number((scpCits / scpDocs.length).toFixed(2)) : 0;
 
     // Chi-square test on high vs standard citation counts between MCP and SCP
-    const medianCit = 50;
+    const sortedCits = this.docs.map((d) => d.citations || 0).sort((a, b) => a - b);
+    const midIdx = Math.floor(sortedCits.length / 2);
+    const medianCit =
+      sortedCits.length === 0
+        ? 0
+        : sortedCits.length % 2 === 1
+          ? sortedCits[midIdx]
+          : (sortedCits[midIdx - 1] + sortedCits[midIdx]) / 2;
     const mcpHigh = mcpDocs.filter((d) => (d.citations || 0) >= medianCit).length;
     const mcpLow = mcpDocs.length - mcpHigh;
     const scpHigh = scpDocs.filter((d) => (d.citations || 0) >= medianCit).length;

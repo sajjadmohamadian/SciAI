@@ -287,8 +287,8 @@ app.use((req, res, next) => {
   const normalizedOrigin = origin.endsWith("/") ? origin.slice(0, -1) : origin;
   if (allowedOrigins.includes(normalizedOrigin)) {
     res.setHeader("Access-Control-Allow-Origin", normalizedOrigin);
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, X-CSRF-Token");
   }
 
   if (req.method === "OPTIONS") {
@@ -2175,7 +2175,7 @@ app.post(["/api/ml/predict-simulator", "/ml/predict-simulator"], requireApiToken
       predicted_tier: tier,
       is_high_impact: probability >= 0.55,
       attributions,
-      confidence_interval: "95% CI [± 4.2%]",
+      confidence_interval: `95% CI [± ${Number((1.96 * Math.sqrt((probability * (1 - probability)) / Math.max(1, simDocs.length)) * 100).toFixed(1))}%]`,
       simulated_at: new Date().toISOString(),
     });
   } catch (err: unknown) {
@@ -4248,7 +4248,7 @@ app.get(["/api/powerbi/feed/:dataset_id?", "/powerbi/feed/:dataset_id?"], requir
       res.setHeader("Vary", "Origin");
     }
     res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, X-CSRF-Token");
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.json(model);
   } catch (err: any) {
@@ -5052,13 +5052,15 @@ app.get("/api/openalex/search", async (req, res) => {
   const page = Math.max(1, parseInt(String(req.query.page || "1"), 10));
 
   try {
-    const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&per_page=${perPage}&page=${page}&mailto=sajjad.mohamadian@gmail.com`;
+    const contactEmail = (process.env.OPENALEX_CONTACT_EMAIL || process.env.SCIAI_CONTACT_EMAIL || "").trim();
+    const mailtoParam = contactEmail ? `&mailto=${encodeURIComponent(contactEmail)}` : "";
+    const url = `https://api.openalex.org/works?search=${encodeURIComponent(query)}&per_page=${perPage}&page=${page}${mailtoParam}`;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 12000);
 
     const response = await fetch(url, {
       signal: controller.signal,
-      headers: { "User-Agent": "SciAI-Research/1.0 (mailto:sajjad.mohamadian@gmail.com)" },
+      headers: { "User-Agent": contactEmail ? `SciAI-Research/1.0 (mailto:${contactEmail})` : "SciAI-Research/1.0" },
     });
     clearTimeout(timeoutId);
 
@@ -5163,12 +5165,13 @@ app.get("/api/openalex/search", async (req, res) => {
     },
   ];
 
-  return res.json({
-    source: "openalex_simulated",
+  return res.status(502).json({
+    error: "OpenAlex API is currently unavailable or timed out. Please try again later.",
+    source: "openalex_unavailable",
     query,
-    count: fallbackWorks.length,
-    total_online: 1240,
-    works: fallbackWorks,
+    count: 0,
+    total_online: 0,
+    works: [],
   });
 });
 
@@ -5191,8 +5194,8 @@ app.post("/api/openalex/import", requireApiToken, (req, res) => {
       TI: w.title,
       authors: w.authors || ["Unknown"],
       AU: w.authors || ["Unknown"],
-      year: w.year || 2023,
-      PY: w.year || 2023,
+      year: w.year || 0,
+      PY: w.year || 0,
       source: w.source || "OpenAlex Work",
       SO: w.source || "OpenAlex Work",
       citations: w.citations || 0,
@@ -5202,11 +5205,10 @@ app.post("/api/openalex/import", requireApiToken, (req, res) => {
       ID: w.keywords || [],
       DOI: w.doi || "",
       doi: w.doi || "",
-      C1: (w.countries || []).map((c: string) => `Affiliation, ${c}`),
-      CR: Array.from({ length: Math.min(8, w.referenced_works_count || 4) }, (_, rIdx) => 
-        `Ref Author ${rIdx + 1}, ${Math.max(1980, (w.year || 2023) - (rIdx * 3 + 2))}, Seminal Journal`
-      ),
-      country: (w.countries && w.countries[0]) || "Global",
+      C1: Array.isArray(w.affiliations) ? w.affiliations : [],
+      CR: Array.isArray(w.references) ? w.references : [],
+      countries: Array.isArray(w.countries) ? w.countries : [],
+      country: (w.countries && w.countries[0]) || "",
     }));
 
     const newDataset: Dataset = {

@@ -369,10 +369,20 @@ export function DescriptiveAnalyticsStudio({
       span > 0 && firstYrCount > 0
         ? Number(((Math.pow(lastYrCount / firstYrCount, 1 / span) - 1) * 100).toFixed(2))
         : 0;
-    const multiAuthorDocs = Math.max(1, totalDocs - singleAuthorCount);
-    const collaborationIndex = Number(
-      ((allAuthors.size - singleAuthorCount) / multiAuthorDocs).toFixed(2)
-    );
+    const multiAuthorSet = new Set<string>();
+    let realMultiAuthorDocs = 0;
+    documents.forEach((d: any) => {
+      const rawAuth = Array.isArray(d.authors) ? d.authors : Array.isArray(d.AU) ? d.AU : [];
+      const cleaned = rawAuth.map((a: any) => String(a || "").trim().toLowerCase()).filter(Boolean);
+      if (cleaned.length > 1) {
+        realMultiAuthorDocs++;
+        cleaned.forEach((a: string) => multiAuthorSet.add(a));
+      }
+    });
+    const collaborationIndex =
+      realMultiAuthorDocs > 0
+        ? Number((multiAuthorSet.size / realMultiAuthorDocs).toFixed(2))
+        : 0;
 
     return {
       timespan,

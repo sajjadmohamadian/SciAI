@@ -286,8 +286,12 @@ export function ThematicEvolutionStudio({
       }
       const result: ThematicEvolutionOutput = outcome.data;
       setData(result);
-      if (result.nodes && result.nodes.length > 0 && !selectedNodeId) {
-        setSelectedNodeId(result.nodes[0].id);
+      if (result.nodes && result.nodes.length > 0) {
+        setSelectedNodeId((prev) =>
+          prev && result.nodes.some((n) => n.id === prev) ? prev : result.nodes[0].id
+        );
+      } else {
+        setSelectedNodeId(null);
       }
     } catch (err: unknown) {
       console.error("Failed to fetch thematic evolution:", err);
@@ -305,6 +309,7 @@ export function ThematicEvolutionStudio({
     selectedDsId,
     sliceCount,
     isCustomCuts,
+    customCutsStr,
     slicingMode,
     minKeywordFreq,
     inclusionThreshold,

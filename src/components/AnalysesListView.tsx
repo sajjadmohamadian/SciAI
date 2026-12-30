@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Analysis, Dataset } from '../types';
 import { AnalysisResultPanel } from './AnalysisResultPanel';
 import {
@@ -253,7 +253,7 @@ export const SCIENTOMETRIC_MODELS = [
 export const ENTITY_ANALYSIS_IDS = new Set([
   'citation.advanced_hirsch', 'citation.author_h_index', 'author.productivity',
   'source.productivity', 'institution.productivity', 'keyword.frequency',
-  'group.analysis', 'group.comparative_significance', 'funding.agency_distribution', 'funding.grant_analytics', 'funding.agency_distribution', 'funding.grant_analytics', 'funding.agency_distribution', 'funding.grant_analytics',
+  'group.analysis', 'group.comparative_significance', 'funding.agency_distribution', 'funding.grant_analytics',
 ]);
 
 export const AnalysesListView: React.FC<AnalysesListViewProps> = ({
@@ -429,7 +429,7 @@ export const AnalysesListView: React.FC<AnalysesListViewProps> = ({
                 <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
                     <Play className="h-3.5 w-3.5" />
-                    <span>Not run yet</span>
+                    <span>{isCurrentlyRunning ? 'Running...' : 'Ready to run'}</span>
                   </div>
 
                   <button

@@ -394,7 +394,7 @@ export function EntityExplorerStudio({
     >();
 
     documents.forEach((d: any, idx) => {
-      const year = Number(d.year || d.PY || 2023);
+      const year = Number(d.year || d.PY || 0);
       const cits = Number(d.citations ?? d.TC ?? 0);
 
       let keys: string[] = [];
@@ -455,22 +455,40 @@ export function EntityExplorerStudio({
           ];
         }
       } else if (dimension === "countries") {
-        keys = extractCountries(
-          d.country || d.countries || d.affiliations || d.C1
-        );
+        const countrySource =
+          Array.isArray(d.countries) && d.countries.length > 0
+            ? d.countries
+            : Array.isArray(d.affiliations) && d.affiliations.length > 0
+              ? d.affiliations
+              : Array.isArray(d.C1) && d.C1.length > 0
+                ? d.C1
+                : d.country;
+        keys = extractCountries(countrySource);
       } else if (dimension === "documents") {
         const title = (d.title || d.TI || `Doc #${idx + 1}`).trim();
         keys = [title];
       }
 
-      const uniqueKeys = Array.from(
-        new Set(keys.map((k) => String(k).trim()).filter(Boolean))
-      );
+      const dedupEntries = new Map<string, string>();
+      if (dimension === "documents") {
+        const docKey = String(d.id || `doc-${idx}`);
+        dedupEntries.set(docKey, keys[0] || `Doc #${idx + 1}`);
+      } else {
+        for (const raw of keys) {
+          const display = String(raw || "").trim();
+          if (!display) continue;
+          const normKey = display.toLowerCase();
+          if (!dedupEntries.has(normKey)) {
+            dedupEntries.set(normKey, display);
+          }
+        }
+      }
 
-      uniqueKeys.forEach((key) => {
+      const uniqueCount = dedupEntries.size;
+      dedupEntries.forEach((displayName, key) => {
         if (!map.has(key)) {
           map.set(key, {
-            name: key,
+            name: displayName,
             citations: [],
             fractionalSum: 0,
             years: [],
@@ -480,13 +498,13 @@ export function EntityExplorerStudio({
         }
 
         const record = map.get(key)!;
-        const credit = uniqueKeys.length > 0 ? 1 / uniqueKeys.length : 1;
+        const credit = uniqueCount > 0 ? 1 / uniqueCount : 1;
 
         record.citations.push(cits);
         record.fractionalSum += credit;
         record.docIndices.push(idx);
 
-        if (year) {
+        if (year >= 1800 && year <= 2050) {
           record.years.push(year);
           record.annualMap[year] = (record.annualMap[year] || 0) + 1;
         }
@@ -506,9 +524,9 @@ export function EntityExplorerStudio({
       const avgCitations = Number((totalCitations / (docCount || 1)).toFixed(1));
       const { hIndex, gIndex } = computeImpactIndices(val.citations);
 
-      const minYr = val.years.length ? Math.min(...val.years) : 2020;
-      const maxYr = val.years.length ? Math.max(...val.years) : 2024;
-      const age = Math.max(1, currentYear - minYr + 1);
+      const minYr = val.years.length ? Math.min(...val.years) : 0;
+      const maxYr = val.years.length ? Math.max(...val.years) : 0;
+      const age = minYr > 0 ? Math.max(1, currentYear - minYr + 1) : 1;
       const citationsPerYear = Number((totalCitations / age).toFixed(2));
       const citationShare =
         corpusTotalCitations > 0
@@ -517,7 +535,7 @@ export function EntityExplorerStudio({
 
       result.push({
         id: key,
-        name: key,
+        name: val.name,
         docCount,
         fractionalDocCount: Number(val.fractionalSum.toFixed(3)),
         totalCitations,
@@ -535,14 +553,11 @@ export function EntityExplorerStudio({
     });
 
     if (dimension === "documents") {
-      const sorted = [...result].sort(
+      return [...result].sort(
         (a, b) =>
           b.totalCitations - a.totalCitations ||
           b.citationsPerYear - a.citationsPerYear
       );
-      return corpusH > 0
-        ? sorted.filter((d) => d.totalCitations >= corpusH).slice(0, corpusH)
-        : sorted;
     }
 
     return result;
