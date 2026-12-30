@@ -6,8 +6,6 @@ import { BarChart3, ShieldCheck, Sigma, TrendingUp } from "lucide-react";
 interface Props {
   documents: BibliometricDocument[];
 }
-
-// ???? ????? ???? ????? ????? ????? ????????? (CDF)
 function normalCDF(z: number): number {
   const t = 1 / (1 + 0.2316419 * Math.abs(z));
   const d = 0.3989423 * Math.exp((-z * z) / 2);
@@ -36,8 +34,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
         ? vals.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / (n - 1)
         : 0;
     const stDev = Math.sqrt(variance);
-
-    // ?????? ????? (Skewness) ? ?????? (Kurtosis) ?????
     let m3 = 0;
     let m4 = 0;
     if (stDev > 0) {
@@ -54,8 +50,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
         ? ((n * (n + 1)) / ((n - 1) * (n - 2) * (n - 3))) * m4 -
           (3 * Math.pow(n - 1, 2)) / ((n - 2) * (n - 3))
         : 0;
-
-    // ??????? ? ??????
     const quantile = (p: number) => {
       const idx = (n - 1) * p;
       const lo = Math.floor(idx);
@@ -70,16 +64,12 @@ export function CitationGraphicalSummary({ documents }: Props) {
     const q3 = quantile(0.75);
     const max = vals[n - 1];
     const iqr = q3 - q1;
-
-    // ???? ??? (Outliers) ???? Boxplot
     const upperFence = q3 + 1.5 * iqr;
     const lowerFence = Math.max(min, q1 - 1.5 * iqr);
     const whiskerLow = vals.find((v) => v >= lowerFence) ?? min;
     const whiskerHigh =
       [...vals].reverse().find((v) => v <= upperFence) ?? max;
     const outliers = vals.filter((v) => v > upperFence || v < lowerFence);
-
-    // ???????? ??????? 95% ???? Mean, Median, StDev
     const seMean = stDev / Math.sqrt(n);
     const df = Math.max(1, n - 1);
     const t95 =
@@ -108,8 +98,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
     const seStDev = stDev * Math.sqrt(Math.max(0.5, (excessKurtosis + 2)) / Math.max(1, 4 * df));
     const ciStDevLow = Math.max(0, stDev - t95 * seStDev);
     const ciStDevHigh = stDev + t95 * seStDev;
-
-    // ????? ???????? ???????-??????? (Anderson-Darling A^2)
     let aSquared = 0;
     if (stDev > 0 && n > 1) {
       let sumAD = 0;
@@ -129,8 +117,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
         : aSquared > 0.787
         ? "< 0.050"
         : "> 0.100";
-
-    // ???? ?????? ????????? (Bins) ? ????? ????? ????????
     const binCount = 24;
     const binWidth = Math.max(1, (max - min) / binCount);
     const bins = Array.from({ length: binCount }, (_, idx) => {
@@ -189,8 +175,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
       </Card>
     );
   }
-
-  // ????? SVG ???? ?????? ?????????? ????????? + Boxplot + ???? ???????
   const chartW = 640;
   const padL = 46;
   const padR = 24;
@@ -207,8 +191,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
   const domainMax = Math.max(1, stats.max * 1.03);
   const scaleX = (v: number) =>
     padL + (Math.max(0, v - stats.min) / Math.max(1, domainMax - stats.min)) * plotW;
-
-  // ???? ????? ????? ????????
   const normalPoints = stats.bins
     .map((b) => {
       const x = scaleX(b.mid);
@@ -216,8 +198,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
-
-  // ????? ???? ???? ?????? ???? ??????? 95% (Mean vs Median)
   const ciDomainMin = Math.max(0, Math.min(stats.ciMedLow, stats.ciMeanLow) * 0.85);
   const ciDomainMax = Math.max(ciDomainMin + 1, Math.max(stats.ciMedHigh, stats.ciMeanHigh) * 1.12);
   const scaleCiX = (v: number) =>
@@ -232,7 +212,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
 
   return (
     <div className="space-y-5">
-      {/* ??? ????? ????? */}
       <Card padding="lg" className="space-y-5">
         <div className="flex flex-col justify-between gap-3 border-b border-border-default pb-4 sm:flex-row sm:items-center">
           <div>
@@ -251,10 +230,7 @@ export function CitationGraphicalSummary({ documents }: Props) {
             <span>N = {stats.n.toLocaleString()} Documents</span>
           </div>
         </div>
-
-        {/* ?????? ?? ?????: ????????? ?????? ?? ?? ? ????? ????? ?? ???? */}
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-          {/* ???? ??: ????????? + ????? ????? + Boxplot + ???? ??????? 95% */}
           <div className="rounded-xl border border-border-default bg-white p-4 xl:col-span-8">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary">
               <span className="font-bold text-ink-primary">
@@ -273,7 +249,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
             </div>
 
             <svg viewBox={`0 0 ${chartW} ${totalH}`} className="h-auto w-full select-none">
-              {/* ???? ??????? ????? ????????? */}
               {ticksX.map((tk, i) => {
                 const x = scaleX(tk);
                 return (
@@ -298,8 +273,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
                   </g>
                 );
               })}
-
-              {/* ?????? ????????? */}
               <rect
                 x={padL}
                 y={histTop}
@@ -308,8 +281,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
                 fill="none"
                 stroke="#cbd5e1"
               />
-
-              {/* ???????? ????????? */}
               {stats.bins.map((b) => {
                 const x1 = scaleX(b.start);
                 const x2 = scaleX(b.end);
@@ -333,16 +304,12 @@ export function CitationGraphicalSummary({ documents }: Props) {
                   </rect>
                 );
               })}
-
-              {/* ????? ????? ???????? */}
               <polyline
                 fill="none"
                 stroke="#be123c"
                 strokeWidth="2.2"
                 points={normalPoints}
               />
-
-              {/* ?????? ??????? (Horizontal Boxplot) ??? ????????? */}
               <rect
                 x={padL}
                 y={boxTop}
@@ -352,7 +319,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
                 stroke="#cbd5e1"
                 rx={4}
               />
-              {/* ???? ?? ? ???? (Whiskers) */}
               <line
                 x1={scaleX(stats.whiskerLow)}
                 y1={boxTop + boxH / 2}
@@ -385,7 +351,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
                 stroke="#334155"
                 strokeWidth="1.5"
               />
-              {/* ???? ???? ??? ?? ??? (IQR Box) */}
               <rect
                 x={scaleX(stats.q1)}
                 y={boxTop + 9}
@@ -399,7 +364,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
               >
                 <title>{`IQR: Q1=${stats.q1.toFixed(1)}, Median=${stats.median.toFixed(1)}, Q3=${stats.q3.toFixed(1)}`}</title>
               </rect>
-              {/* ?? ????? ???? ???? */}
               <line
                 x1={scaleX(stats.median)}
                 y1={boxTop + 9}
@@ -408,7 +372,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
                 stroke="#1e3a8a"
                 strokeWidth="2.2"
               />
-              {/* ???? ??? (Outliers ?? ???? ?????) */}
               {stats.outliers.slice(0, 140).map((ov, i) => {
                 const ox = scaleX(ov);
                 const oy = boxTop + boxH / 2;
@@ -420,8 +383,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
                   </g>
                 );
               })}
-
-              {/* ??? ???: ?????? 95% Confidence Intervals ???? Mean ? Median */}
               <text
                 x={padL + plotW / 2}
                 y={ciTop - 12}
@@ -465,8 +426,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
                   </g>
                 );
               })}
-
-              {/* ???? Mean CI */}
               <text
                 x={padL + 10}
                 y={ciTop + 30}
@@ -508,8 +467,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
               >
                 <title>{`Mean: ${stats.mean.toFixed(3)} (95% CI: ${stats.ciMeanLow.toFixed(3)} ? ${stats.ciMeanHigh.toFixed(3)})`}</title>
               </circle>
-
-              {/* ???? Median CI */}
               <text
                 x={padL + 10}
                 y={ciTop + 68}
@@ -553,10 +510,7 @@ export function CitationGraphicalSummary({ documents }: Props) {
               </circle>
             </svg>
           </div>
-
-          {/* ???? ????: ????? ???? ??????? ???????? ????? Anderson-Darling ? ???????? ??????? */}
           <div className="space-y-3.5 xl:col-span-4">
-            {/* ???? ?: Anderson-Darling Normality Test */}
             <div className="rounded-xl border border-border-default bg-surface-subtle/50 p-3.5">
               <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-ink-primary">
                 <ShieldCheck className="h-4 w-4 text-brand-600" />
@@ -577,8 +531,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
                 </div>
               </div>
             </div>
-
-            {/* ???? ?: ???????? ?????? ???????? ? ????? */}
             <div className="rounded-xl border border-border-default bg-white p-3.5">
               <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-ink-primary">
                 <TrendingUp className="h-4 w-4 text-brand-600" />
@@ -611,8 +563,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
                 </div>
               </dl>
             </div>
-
-            {/* ???? ?: ??????? ? ?????? */}
             <div className="rounded-xl border border-border-default bg-white p-3.5">
               <div className="mb-2 text-xs font-bold text-ink-primary">
                 Order Statistics & Quartiles
@@ -640,8 +590,6 @@ export function CitationGraphicalSummary({ documents }: Props) {
                 </div>
               </dl>
             </div>
-
-            {/* ???? ?: ???????? ??????? 95% */}
             <div className="rounded-xl border border-border-default bg-surface-subtle/50 p-3.5">
               <div className="mb-2 text-xs font-bold text-ink-primary">
                 95% Confidence Intervals

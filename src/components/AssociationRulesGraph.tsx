@@ -89,8 +89,6 @@ export function AssociationRulesGraph({ documents }: Props) {
       .filter((t) => t.count >= minSupport)
       .sort((a, b) => b.count - a.count)
       .slice(0, 120);
-
-    // ???? ??????? ???? ?? ??? ????????? k-????
     const edgeMap: Record<string, { source: string; target: string; weight: number; tuplesCount: number }> = {};
     const activeNodeSet = new Set<string>();
 
@@ -180,8 +178,6 @@ export function AssociationRulesGraph({ documents }: Props) {
         : { key, direction: "desc" }
     );
   };
-
-  // ?????? ???????? ???? ????? Web Graph
   const width = 760;
   const height = 500;
   const cx = width / 2;
@@ -208,16 +204,15 @@ export function AssociationRulesGraph({ documents }: Props) {
   }, [nodes, cx, cy, radius]);
 
   const tupleNames: Record<number, string> = {
-    2: "2-Tuple (Pairs / ????)",
-    3: "3-Tuple (Triads / ???????)",
-    4: "4-Tuple (Tetrads / ????????)",
-    5: "5-Tuple (Pentads / ????????)",
-    6: "6-Tuple (Hexads / ???????)",
+    2: "2-Tuple (Pairs)",
+    3: "3-Tuple (Triads)",
+    4: "4-Tuple (Tetrads)",
+    5: "5-Tuple (Pentads)",
+    6: "6-Tuple (Hexads)",
   };
 
   return (
     <div className="space-y-6">
-      {/* ??? ?: ???? Association Rules Web Graph */}
       <Card padding="lg" className="space-y-5">
         <div className="flex flex-col justify-between gap-3 border-b border-border-default pb-4 lg:flex-row lg:items-center">
           <div>
@@ -252,8 +247,6 @@ export function AssociationRulesGraph({ documents }: Props) {
             ))}
           </div>
         </div>
-
-        {/* ??? ??????? ???? */}
         <div className="grid grid-cols-1 gap-4 rounded-xl border border-border-default bg-surface-subtle/60 p-3.5 sm:grid-cols-3">
           <div>
             <div className="flex justify-between text-[11px] font-semibold text-ink-secondary">
@@ -300,8 +293,6 @@ export function AssociationRulesGraph({ documents }: Props) {
             />
           </div>
         </div>
-
-        {/* ??? ???? ???????? */}
         <div className="flex flex-col items-center justify-center rounded-xl border border-border-default bg-white p-4">
           {nodes.length === 0 || edges.length === 0 ? (
             <div className="py-16 text-center text-xs text-ink-muted">
@@ -402,8 +393,6 @@ export function AssociationRulesGraph({ documents }: Props) {
           </div>
         </div>
       </Card>
-
-      {/* ??? ?: ???? ???????? ???????? ? ?????? ?????? ??? ???? */}
       <Card padding="lg" className="space-y-4">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2">

@@ -310,8 +310,8 @@ export function parseWoS(text: string): BibliometricDocument[] {
 
     const title = fields["TI"] ? fields["TI"].join(" ") : `WoS Record ${idx + 1}`;
     const authors = fields["AU"] ? fields["AU"].flatMap(splitAuthors) : ["Unknown"];
-    const yearStr = fields["PY"] ? fields["PY"][0] : "2022";
-    const year = parseInt(yearStr, 10) || 2022;
+    const yearStr = fields["PY"] ? fields["PY"][0] : "";
+    const year = parseInt(yearStr, 10) || 0;
     const source = fields["SO"] ? fields["SO"].join(" ") : "Scientific Journal";
     const citations = fields["TC"] ? parseInt(fields["TC"][0], 10) || 0 : 0;
     const kw = [
@@ -322,9 +322,9 @@ export function parseWoS(text: string): BibliometricDocument[] {
     const c1Text = c1Lines.join("; ");
     const countryMatches = new Set<string>();
     const countryPatterns: Array<[RegExp, string]> = [
-      [/\b(usa|united states|u\.s\.a\.)\b/i, "USA"],
+      [/\b(usa|united states|u\.s\.a\.)\b/i, "United States"],
       [/\b(peoples r china|china|p\.r\. china|prc)\b/i, "China"],
-      [/\b(united kingdom|england|scotland|wales|northern ireland|uk)\b/i, "UK"],
+      [/\b(united kingdom|england|scotland|wales|northern ireland|uk)\b/i, "United Kingdom"],
       [/\bgermany\b/i, "Germany"],
       [/\bfrance\b/i, "France"],
       [/\bjapan\b/i, "Japan"],
@@ -624,7 +624,7 @@ export class ScientometricEngine {
     const total = this.docs.length;
     const years = this.docs.map((d) => d.year).filter(Boolean);
     const minYear = years.length ? Math.min(...years) : 2020;
-    const maxYear = years.length ? Math.max(...years) : 2025;
+    const maxYear = years.length ? Math.max(...years) : new Date().getFullYear();
     const span = maxYear - minYear + 1;
     const yearlyAvg = span > 0 ? (total / span).toFixed(2) : total.toString();
 
@@ -949,6 +949,7 @@ export class ScientometricEngine {
       .slice(0, limit);
 
     const topSet = new Set(topKeywords.map(([kw]) => kw));
+    const topFreqMap = new Map(topKeywords);
 
     // ????? ????????? ???????? ??????? ??????? ? ???????? ?? ?????
     const pairCounts: Record<string, number> = {};
@@ -957,7 +958,7 @@ export class ScientometricEngine {
 
     for (const kws of docKeywordSets) {
       // ????? ???? ?? ?????? ????? ??????? ??? ???? ??? ? ???? ????
-      const activeKws = kws.filter((k) => topSet.has(k)).slice(0, 15);
+      const activeKws = kws.filter((k) => topSet.has(k)).sort((a, b) => (topFreqMap.get(b) || 0) - (topFreqMap.get(a) || 0)).slice(0, 15).sort();
       const n = activeKws.length;
 
       for (let i = 0; i < n; i++) {
@@ -988,7 +989,7 @@ export class ScientometricEngine {
           bestCombo = combo;
         }
       }
-      return bestCount > 0 ? { label: bestCombo, count: bestCount } : { label: "?", count: 0 };
+      return bestCount > 0 ? { label: bestCombo, count: bestCount } : { label: "—", count: 0 };
     };
 
     return topKeywords.map(([keyword, count]) => {
@@ -1131,9 +1132,18 @@ export class ScientometricEngine {
 
   authorCoAuthorship(limit = 40): ResultRecord[] {
     const pairs: Record<string, { author_1: string; author_2: string; count: number }> = {};
+    const displayNames: Record<string, string> = {};
 
     for (const doc of this.docs) {
-      const authors = Array.from(new Set(doc.authors)).sort();
+      const normSet = new Set<string>();
+      for (const raw of doc.authors || []) {
+        const trimmed = String(raw || "").trim();
+        if (!trimmed) continue;
+        const norm = trimmed.toLowerCase();
+        if (!displayNames[norm]) displayNames[norm] = trimmed;
+        normSet.add(norm);
+      }
+      const authors = Array.from(normSet).sort();
       if (authors.length < 2) continue;
 
       for (let i = 0; i < authors.length; i++) {
@@ -1142,7 +1152,7 @@ export class ScientometricEngine {
           const a2 = authors[j];
           const key = `${a1}:::${a2}`;
           if (!pairs[key]) {
-            pairs[key] = { author_1: a1, author_2: a2, count: 0 };
+            pairs[key] = { author_1: displayNames[a1], author_2: displayNames[a2], count: 0 };
           }
           pairs[key].count += 1;
         }
@@ -1163,19 +1173,28 @@ export class ScientometricEngine {
 
   authorHIndex(limit = 30): ResultRecord[] {
     const authorCitations: Record<string, number[]> = {};
+    const authorDisplay: Record<string, string> = {};
 
     for (const doc of this.docs) {
-      for (const author of doc.authors) {
-        if (!authorCitations[author]) {
-          authorCitations[author] = [];
+      const seenInDoc = new Set<string>();
+      for (const raw of doc.authors || []) {
+        const trimmed = String(raw || "").trim();
+        if (!trimmed) continue;
+        const norm = trimmed.toLowerCase();
+        if (seenInDoc.has(norm)) continue;
+        seenInDoc.add(norm);
+        if (!authorDisplay[norm]) authorDisplay[norm] = trimmed;
+        if (!authorCitations[norm]) {
+          authorCitations[norm] = [];
         }
-        authorCitations[author].push(doc.citations || 0);
+        authorCitations[norm].push(doc.citations || 0);
       }
     }
 
     const results: ResultRecord[] = [];
 
-    for (const [author, citList] of Object.entries(authorCitations)) {
+    for (const [normKey, citList] of Object.entries(authorCitations)) {
+      const author = authorDisplay[normKey] || normKey;
       // Sort citations descending
       citList.sort((a, b) => b - a);
 
@@ -1452,11 +1471,15 @@ export class ScientometricEngine {
       freqByPubs[xKey] = (freqByPubs[xKey] || 0) + 1;
     }
 
-    const totalAuthors = Object.values(authorCredits).length;
-    const pubLevels = Object.keys(freqByPubs)
+    const allLevels = Object.keys(freqByPubs)
       .map(Number)
       .filter((x) => x > 0)
       .sort((a, b) => a - b);
+    const pubLevels = allLevels.filter((x) => x >= 1);
+    const totalAuthors = pubLevels.reduce(
+      (sum, x) => sum + (freqByPubs[x.toString()] || freqByPubs[Number(x.toFixed(2)).toString()] || 0),
+      0
+    );
 
     if (pubLevels.length === 0 || totalAuthors === 0) {
       return {
@@ -1490,7 +1513,7 @@ export class ScientometricEngine {
     const meanY = sumY / Math.max(1, n);
     const denominator = sumX2 - n * meanX * meanX;
     const slope = denominator !== 0 ? (sumXY - n * meanX * meanY) / denominator : -2.0;
-    const beta = Math.abs(slope); // Theoretical ~ 2.0
+    const beta = slope < 0 ? -slope : 0; // Theoretical ~ 2.0 (only negative log-log slopes represent inverse power law)
     const constantC = Math.exp(meanY - slope * meanX);
 
     // Sum of inverse powers for theoretical distribution normalization
@@ -1638,28 +1661,32 @@ export class ScientometricEngine {
       affil?: string;
     }
 
-    const authorStats: Record<string, { entries: AuthorDocEntry[]; years: number[]; affils: string[] }> = {};
+    const authorStats: Record<string, { displayName: string; entries: AuthorDocEntry[]; years: number[]; affils: string[] }> = {};
     const currentYear = new Date().getFullYear();
 
     for (const doc of this.docs) {
-      const year = doc.year || 2023;
+      const year = doc.year || 0;
       const cit = doc.citations || 0;
       const authors = doc.authors || [];
       const totalAuthorsInDoc = Math.max(1, authors.length);
       const corrAuthor = String((doc as any).corresponding_author || (doc as any).RP || "").trim();
 
+      const seenInDoc = new Set<string>();
       for (let idx = 0; idx < authors.length; idx++) {
-        const author = authors[idx];
-        if (!author) continue;
+        const rawAuthor = String(authors[idx] || "").trim();
+        if (!rawAuthor) continue;
+        const normKey = rawAuthor.toLowerCase();
+        if (seenInDoc.has(normKey)) continue;
+        seenInDoc.add(normKey);
 
-        if (!authorStats[author]) {
-          authorStats[author] = { entries: [], years: [], affils: [] };
+        if (!authorStats[normKey]) {
+          authorStats[normKey] = { displayName: rawAuthor, entries: [], years: [], affils: [] };
         }
 
         const isFirst = idx === 0;
-        const isCorr = Boolean(corrAuthor && corrAuthor.toLowerCase().includes(author.toLowerCase()));
+        const isCorr = Boolean(corrAuthor && corrAuthor.toLowerCase().includes(normKey));
 
-        authorStats[author].entries.push({
+        authorStats[normKey].entries.push({
           citations: cit,
           year,
           isFirstAuthor: isFirst,
@@ -1667,16 +1694,17 @@ export class ScientometricEngine {
           coauthorCount: totalAuthorsInDoc - 1,
           affil: doc.country,
         });
-        authorStats[author].years.push(year);
-        if (doc.country && !authorStats[author].affils.includes(doc.country)) {
-          authorStats[author].affils.push(doc.country);
+        authorStats[normKey].years.push(year);
+        if (doc.country && !authorStats[normKey].affils.includes(doc.country)) {
+          authorStats[normKey].affils.push(doc.country);
         }
       }
     }
 
     const results: ResultRecord[] = [];
 
-    for (const [author, data] of Object.entries(authorStats)) {
+    for (const [normKey, data] of Object.entries(authorStats)) {
+      const author = data.displayName || normKey;
       const entries = data.entries;
       const citList = entries.map((e) => e.citations).sort((a, b) => b - a);
       const docCount = entries.length;
@@ -1968,43 +1996,36 @@ export class ScientometricEngine {
       });
     }
 
-    // If less than 4 clusters, create synthetic groupings
-    if (clusters.length < 4) {
-      while (clusters.length < 4) {
-        const dummyIdx = clusters.length + 1;
-        clusters.push({
-          name: `Cluster ${dummyIdx}`,
-          keywords: topKws.slice(dummyIdx * 4, (dummyIdx + 1) * 4),
-          totalFreq: 10,
-        });
-      }
-    }
-
-    // 4. Calculate Centrality and Density for each cluster
+    // 4. Calculate Callon Centrality and Density using Equivalence Index e_ij = c_ij^2 / (c_i * c_j)
     const clusterMetrics = clusters.slice(0, 8).map((cluster, cIdx) => {
       const cSet = new Set(cluster.keywords);
 
-      // Density: internal link strength / size
-      let internalStrength = 0;
+      // Callon Density: 100 * sum(e_ij for internal pairs) / |cluster|
+      let internalEqSum = 0;
       for (let i = 0; i < cluster.keywords.length; i++) {
         for (let j = i + 1; j < cluster.keywords.length; j++) {
           const k1 = cluster.keywords[i];
           const k2 = cluster.keywords[j];
-          internalStrength += (coMatrix[k1]?.[k2] || 0);
-        }
-      }
-      const density = (internalStrength * 10) / Math.max(1, cluster.keywords.length);
-
-      // Centrality: external link strength with other clusters
-      let externalStrength = 0;
-      for (const k of cluster.keywords) {
-        for (const [otherKw, weight] of Object.entries(coMatrix[k] || {})) {
-          if (!cSet.has(otherKw)) {
-            externalStrength += weight;
+          const cij = coMatrix[k1]?.[k2] || 0;
+          if (cij > 0) {
+            internalEqSum += (cij * cij) / Math.max(1, (kwFreq[k1] || 1) * (kwFreq[k2] || 1));
           }
         }
       }
-      const centrality = externalStrength * 5;
+      const density = (internalEqSum * 100) / Math.max(1, cluster.keywords.length);
+
+      // Callon Centrality: 10 * sum(e_ij for external links to other clusters)
+      let externalEqSum = 0;
+      for (const k of cluster.keywords) {
+        const ci = kwFreq[k] || 1;
+        for (const [otherKw, cij] of Object.entries(coMatrix[k] || {})) {
+          if (!cSet.has(otherKw) && cij > 0) {
+            const cj = kwFreq[otherKw] || 1;
+            externalEqSum += (cij * cij) / Math.max(1, ci * cj);
+          }
+        }
+      }
+      const centrality = externalEqSum * 10;
 
       return {
         id: `theme_${cIdx + 1}`,
@@ -2016,11 +2037,15 @@ export class ScientometricEngine {
       };
     });
 
-    // Medians for origin (0,0)
-    const centralities = clusterMetrics.map((c) => c.rawCentrality).sort((a, b) => a - b);
-    const densities = clusterMetrics.map((c) => c.rawDensity).sort((a, b) => a - b);
-    const medianCentrality = centralities[Math.floor(centralities.length / 2)] || 1;
-    const medianDensity = densities[Math.floor(densities.length / 2)] || 1;
+    // Exact medians for strategic diagram origin
+    const calcMedian = (vals: number[]) => {
+      if (vals.length === 0) return 0;
+      const s = [...vals].sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+    };
+    const medianCentrality = calcMedian(clusterMetrics.map((c) => c.rawCentrality));
+    const medianDensity = calcMedian(clusterMetrics.map((c) => c.rawDensity));
 
     // 5. Assign Callon's Quadrants
     const records: ResultRecord[] = clusterMetrics.map((c) => {
