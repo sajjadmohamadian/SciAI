@@ -300,28 +300,6 @@ export function OverviewView({
     setTimeout(() => setCopiedBrief(false), 2000);
   };
 
-  const decisionPillars = [
-    {
-      num: "01",
-      title: "Internal Analytics",
-      desc: "Benchmark institutional productivity, capacity, and grant success rates.",
-    },
-    {
-      num: "02",
-      title: "Competitive Intelligence",
-      desc: "Position your research portfolio against leading institutional and global benchmarks.",
-    },
-    {
-      num: "03",
-      title: "Strategic Foresight",
-      desc: "Map emerging research frontiers and align with shifting funding priorities.",
-    },
-    {
-      num: "04",
-      title: "Societal Impact",
-      desc: "Measure real-world influence across policy, clinical guidelines, and public engagement.",
-    },
-  ];
 
   const capabilityCategoryTabs = [
     { id: "all", label: "All capabilities" },

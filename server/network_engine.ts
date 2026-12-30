@@ -958,10 +958,6 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
   return { r: 79, g: 70, b: 229 };
 }
 
-function extractCountryFromText(text: string): string {
-  const all = extractAllCountriesFromText(text);
-  return all[0] || "";
-}
 
 
 export interface ComparativeNetworkOutput {
