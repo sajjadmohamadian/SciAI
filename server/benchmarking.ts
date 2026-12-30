@@ -377,15 +377,21 @@ export class BibliumBenchmarkingEngine {
   // 1. Compute Individual Corpus Scientometric Profile
   private computeProfile(docs: BibliometricDocument[], name: string): CorpusProfile {
     const n = Math.max(1, docs.length);
-    const citationsList = docs.map((d) => Number(d.citations) || 0).sort((a, b) => b - a);
+    const citationsList = docs
+      .map((d) => parseValidCitations(d.citations))
+      .filter((c): c is number => c !== null)
+      .sort((a, b) => b - a);
+    const citDenom = Math.max(1, citationsList.length);
     const totalCitations = citationsList.reduce((a, b) => a + b, 0);
-    const meanCitations = Number((totalCitations / n).toFixed(2));
+    const meanCitations = citationsList.length > 0 ? Number((totalCitations / citDenom).toFixed(2)) : 0;
 
     // Median citations
     const mid = Math.floor(citationsList.length / 2);
-    const medianCitations = citationsList.length % 2 !== 0
-      ? citationsList[mid] || 0
-      : Number((((citationsList[mid - 1] || 0) + (citationsList[mid] || 0)) / 2).toFixed(1));
+    const medianCitations = citationsList.length === 0
+      ? 0
+      : citationsList.length % 2 !== 0
+        ? citationsList[mid] || 0
+        : Number((((citationsList[mid - 1] || 0) + (citationsList[mid] || 0)) / 2).toFixed(1));
 
     // h-index
     let hIndex = 0;
@@ -407,12 +413,12 @@ export class BibliumBenchmarkingEngine {
       }
     }
 
-    // Uncited rate (papers with 0 citations)
+    // Uncited rate (papers with valid 0 citations, excluding missing/null citation records)
     const uncitedCount = citationsList.filter((c) => c === 0).length;
-    const uncitedRate = Number(((uncitedCount / n) * 100).toFixed(1));
+    const uncitedRate = citationsList.length > 0 ? Number(((uncitedCount / citDenom) * 100).toFixed(1)) : 0;
 
     // Top 10% threshold (no fallback invention when 90th percentile is 0)
-    const top10Idx = Math.max(0, Math.ceil(n * 0.1) - 1);
+    const top10Idx = Math.max(0, Math.ceil(citDenom * 0.1) - 1);
     const top10PctCitations = citationsList.length > 0 ? (citationsList[top10Idx] ?? 0) : 0;
 
     // Authors per paper
@@ -563,7 +569,15 @@ export class BibliumBenchmarkingEngine {
     return `id:${String(d.id || "")}`;
   }
 
+  private cachedOverlap?: GroupOverlapMetrics;
   private computeGroupOverlap(): GroupOverlapMetrics {
+    if (!this.cachedOverlap) {
+      this.cachedOverlap = this.computeGroupOverlapUncached();
+    }
+    return this.cachedOverlap;
+  }
+
+  private computeGroupOverlapUncached(): GroupOverlapMetrics {
     const keysA = new Set(this.docsA.map((d) => this.getCanonicalDocKey(d)));
     const keysB = new Set(this.docsB.map((d) => this.getCanonicalDocKey(d)));
     let shared = 0;

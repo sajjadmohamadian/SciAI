@@ -722,6 +722,9 @@ export function NetworkStudio({
   const zoomBehaviorRef = useRef<d3.ZoomBehavior<SVGSVGElement, unknown> | null>(null);
 
   const currentDataset = datasets.find((d) => d.id === activeDatasetId) || datasets[0];
+  const activeCacheKey = currentDataset
+    ? `${currentDataset.id}::${(currentDataset as any).latest_version_id || (currentDataset as any).record_count || "v0"}`
+    : activeDatasetId;
 
   const [datasetDocuments, setDatasetDocuments] = useState<Record<string, any[]>>({});
   const [datasetReadMetadata, setDatasetReadMetadata] = useState<Record<string, { version_id: string | null; total: number | null }>>({});
@@ -733,13 +736,14 @@ export function NetworkStudio({
     if ((ds as any)?.raw_records && (ds as any).raw_records.length > 0) {
       return;
     }
-    if (datasetDocuments[activeDatasetId]) {
+    if (activeCacheKey && datasetDocuments[activeCacheKey]) {
       return;
     }
 
     let isMounted = true;
+    const controller = new AbortController();
     setIsLoadingDocs(true);
-    fetch(`/api/datasets/${activeDatasetId}/documents?limit=5000`)
+    fetch(`/api/datasets/${activeDatasetId}/documents?limit=5000`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error("Failed to fetch documents");
         return res.json();
@@ -754,9 +758,10 @@ export function NetworkStudio({
             total: typeof data.total === "number" ? data.total : null,
           },
         }));
-        setDatasetDocuments((prev) => ({ ...prev, [activeDatasetId]: docs }));
+        setDatasetDocuments((prev) => ({ ...prev, [activeCacheKey]: docs }));
       })
       .catch((err) => {
+        if (err?.name === "AbortError") return;
         console.warn("Could not fetch documents for dataset", activeDatasetId, err);
       })
       .finally(() => {
@@ -765,18 +770,19 @@ export function NetworkStudio({
 
     return () => {
       isMounted = false;
+      controller.abort();
     };
-  }, [activeDatasetId, datasets, datasetDocuments]);
+  }, [activeDatasetId, activeCacheKey, datasets, datasetDocuments]);
 
   const currentRecords = useMemo(() => {
     if ((currentDataset as any)?.raw_records && (currentDataset as any).raw_records.length > 0) {
       return (currentDataset as any).raw_records;
     }
-    if (activeDatasetId && datasetDocuments[activeDatasetId]) {
-      return datasetDocuments[activeDatasetId];
+    if (activeCacheKey && datasetDocuments[activeCacheKey]) {
+      return datasetDocuments[activeCacheKey];
     }
     return [];
-  }, [currentDataset, activeDatasetId, datasetDocuments]);
+  }, [currentDataset, activeCacheKey, datasetDocuments]);
 
   const networkReport = useMemo(() => {
     return computeNetworkData(
