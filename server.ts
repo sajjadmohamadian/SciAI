@@ -2107,6 +2107,65 @@ app.use((req, res, next) => {
   return res.status(401).json({ error: "Sign in to continue", code: "session_required" });
 });
 
+// Centralized Tenant Isolation / IDOR Guard (SEC-08)
+app.param("dataset_id", (req, res, next, id) => {
+  if (!userAuthEnabled() || !requestSession(req) || !id) return next();
+  const ds = getAuthoritativeDataset(String(id));
+  if (ds && !canAccessDataset(req, ds)) {
+    return res.status(404).json({ error: "Dataset not found" });
+  }
+  return next();
+});
+
+app.param("analysis_id", (req, res, next, id) => {
+  if (!userAuthEnabled() || !requestSession(req) || !id) return next();
+  const a = analyses.get(String(id));
+  if (a && !canAccessAnalysis(req, a)) {
+    return res.status(404).json({ error: "Analysis not found" });
+  }
+  return next();
+});
+
+app.use((req, res, next) => {
+  if (!userAuthEnabled() || !requestSession(req)) return next();
+  const candidateDatasetIds: string[] = [];
+  const collect = (val: unknown) => {
+    if (typeof val === "string" && val.trim()) candidateDatasetIds.push(val.trim());
+    else if (Array.isArray(val)) {
+      for (const item of val) if (typeof item === "string" && item.trim()) candidateDatasetIds.push(item.trim());
+    }
+  };
+  const q = req.query as Record<string, unknown> | undefined;
+  const b = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : undefined;
+  collect(q?.dataset_id);
+  collect(q?.datasetId);
+  collect(b?.dataset_id);
+  collect(b?.datasetId);
+  collect(b?.datasetIdA);
+  collect(b?.datasetIdB);
+  collect(b?.dataset_ids);
+
+  for (const dsId of candidateDatasetIds) {
+    const ds = getAuthoritativeDataset(dsId);
+    if (ds && !canAccessDataset(req, ds)) {
+      return res.status(404).json({ error: "Dataset not found" });
+    }
+  }
+
+  const candidateAnalysisId =
+    (typeof q?.analysis_id === "string" && q.analysis_id.trim()) ||
+    (typeof b?.analysis_id === "string" && b.analysis_id.trim()) ||
+    (typeof b?.analysisId === "string" && b.analysisId.trim()) ||
+    "";
+  if (candidateAnalysisId) {
+    const a = analyses.get(candidateAnalysisId);
+    if (a && !canAccessAnalysis(req, a)) {
+      return res.status(404).json({ error: "Analysis not found" });
+    }
+  }
+  return next();
+});
+
 app.get(["/api/health", "/health"], (req, res) => {
   res.json({
     status: "ok",

@@ -344,13 +344,13 @@ export function DescriptiveAnalyticsStudio({
       }
 
       authorsList.forEach((a: any) => {
-        const trimmed = a.trim();
+        const trimmed = String(a ?? "").trim();
         if (trimmed) {
           allAuthors.add(trimmed);
         }
       });
 
-      const src = (d.source || d.SO || "").trim();
+      const src = String(d.source || d.SO || "").trim();
       if (src) {
         allSources.add(src);
       }

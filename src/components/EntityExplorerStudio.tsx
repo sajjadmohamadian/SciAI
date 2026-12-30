@@ -216,32 +216,44 @@ export function EntityExplorerStudio({
   }, [selectedDatasetId, activeDatasetId]);
 
   useEffect(() => {
-    if (!activeDatasetId) return;
+    if (!activeDatasetId) {
+      setDocuments([]);
+      return;
+    }
 
+    const controller = new AbortController();
+    let active = true;
     setIsLoading(true);
 
-    fetch(`/api/datasets/${activeDatasetId}/documents?limit=5000`)
+    fetch(`/api/datasets/${encodeURIComponent(activeDatasetId)}/documents?limit=5000`, {
+      signal: controller.signal,
+    })
       .then((res) => {
         if (!res.ok) {
-          throw new Error("Failed to fetch documents");
+          throw new Error(`Failed to fetch documents (HTTP ${res.status})`);
         }
-
         return res.json();
       })
       .then((data) => {
+        if (!active) return;
         const docs = Array.isArray(data)
           ? data
           : data.documents || data.records || [];
-
         setDocuments(docs);
       })
       .catch((err) => {
+        if (!active || err?.name === "AbortError") return;
         console.warn("Error fetching documents:", err);
         setDocuments([]);
       })
       .finally(() => {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [activeDatasetId]);
 
   const extractInstitutions = (raw: any): string[] => {
