@@ -2,7 +2,6 @@ import {
   AuthorCountingMode,
   BibliometricDocument,
   ResultRecord,
-  CitationMetricCategory,
   CitationWindowMode,
   CitationWindowResult,
 } from "../src/types.js";

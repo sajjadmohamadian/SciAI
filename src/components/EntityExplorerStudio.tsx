@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import React, { useState, useEffect, useMemo } from "react";
 import { Dataset, BibliometricDocument, Analysis } from "../types.js";
 import {
@@ -225,7 +226,7 @@ export function EntityExplorerStudio({
     let active = true;
     setIsLoading(true);
 
-    fetch(`/api/datasets/${encodeURIComponent(activeDatasetId)}/documents?limit=5000`, {
+    apiFetch(`/api/datasets/${encodeURIComponent(activeDatasetId)}/documents?limit=5000`, {
       signal: controller.signal,
     })
       .then((res) => {

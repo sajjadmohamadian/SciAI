@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import { useState, useEffect } from "react";
 import {
   Scale,
@@ -228,7 +229,7 @@ export function ComparativeBenchmarkingStudio({ datasets }: Props) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/benchmark/compare", {
+      const res = await apiFetch("/api/benchmark/compare", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ datasetIdA, datasetIdB, groupMode, splitCriterion }),

@@ -144,3 +144,7 @@ export const getApiErrorMessage = (err: unknown, fallback: string): string => {
   if (err instanceof Error && err.message) return err.message;
   return fallback;
 };
+
+export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  return fetch(input, { credentials: "same-origin", ...init });
+}

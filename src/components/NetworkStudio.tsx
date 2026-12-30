@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import { NETWORK_TYPOLOGIES, NETWORK_TYPOLOGY_GROUPS, extractAllCountriesFromText, extractDocumentCountries } from "../../shared/network_utils";
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import * as d3 from "d3";
@@ -743,7 +744,7 @@ export function NetworkStudio({
     let isMounted = true;
     const controller = new AbortController();
     setIsLoadingDocs(true);
-    fetch(`/api/datasets/${activeDatasetId}/documents?limit=5000`, { signal: controller.signal })
+    apiFetch(`/api/datasets/${activeDatasetId}/documents?limit=5000`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error("Failed to fetch documents");
         return res.json();

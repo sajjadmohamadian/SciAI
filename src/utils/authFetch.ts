@@ -31,6 +31,7 @@ export function createAuthFetch(
       options = { ...init, headers };
     }
     // Keep the original Request/body: rebuilding it can consume streams or break FormData boundaries.
+    if (sameOrigin) { options = { credentials: "same-origin", ...options }; }
     const response = await nativeFetch(input, options);
     const publicAuthRoute = /^\/api\/auth\/(login|reset)\/?$/.test(url.pathname);
     if (sameOrigin && startedSession.enabled && startedSession.csrfToken && response.status === 401 && !publicAuthRoute

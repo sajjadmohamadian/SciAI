@@ -10,8 +10,6 @@ import multer from "multer";
 import { createServer as createViteServer } from "vite";
 import {
   ScientometricEngine,
-  parseCSV,
-  parseWoS,
 } from "./server/scientometrics.js";
 import { getSeedDocuments } from "./server/seed_data.js";
 import { fetchOrcidCorpus, mapOrcidWorksToCanonical, normalizeOrcidId, isValidOrcidId } from "./server/orcid_importer.js";
@@ -34,7 +32,6 @@ import {
   getCombinedModel as getPowerBICombinedModel,
   getCombinedRows as getPowerBICombinedRows,
   recordRefreshRun as recordPowerBIRefreshRun,
-  getRefreshRun as getPowerBIRefreshRun,
   type JoinTarget,
   type Normalization,
 } from "./server/powerbi/profiles.js";
@@ -54,13 +51,11 @@ import { ensureBootstrap } from "./server/auth/service.js";
 import { createAuthRouter, requestSession, userAuthEnabled, acceptSession, requireAdmin } from "./server/auth/http.js";
 import {
   parseAnyDatabaseSource,
-  detectDatabaseFormat,
   validateBibliometricUpload,
 } from "./server/parsers/detector.js";
 import {
   calculateDataHealth,
   toBibliometricDocument,
-  ensureCanonical,
 } from "./server/parsers/canonical.js";
 import { SmartMergeEngine } from "./server/merge/deduplicator.js";
 import { deduplicatePrismaRecords } from "./server/prisma_dedup.js";
@@ -88,7 +83,6 @@ import {
 } from "./server/network_engine.js";
 import {
   computeCorpusStatistics,
-  generateWordDocument,
   generateWordDocumentBuffer,
   generateExcelWorkbook,
   generatePowerPointPresentation,
@@ -3814,20 +3808,28 @@ app.get(["/api/datasets/:dataset_id/export", "/datasets/:dataset_id/export"], re
     return res.send(wordBuffer);
   }
 
+  if (format === "xlsx" || format === "pptx") {
+    return res.status(400).json({
+      error: `Native .${format} OOXML export is generated client-side in Export Reports Studio. Use format=${format === "xlsx" ? "xls" : "ppt"} for legacy XML 2003 server export.`,
+    });
+  }
+
   // Excel Multi-Sheet Spreadsheet (.xls / XML Spreadsheet 2003)
-  if (format === "excel" || format === "xls" || format === "xlsx") {
+  if (format === "excel" || format === "xls") {
     const stats = computeCorpusStatistics(docs, ds.name, "whole", exportOptions);
     const excelContent = generateExcelWorkbook(stats, docs);
     res.setHeader("Content-Type", "application/vnd.ms-excel; charset=utf-8");
+    res.setHeader("X-SciAI-Export-Format", "spreadsheetml-2003");
     res.setHeader("Content-Disposition", `attachment; filename="${safeFilename}_scientometric_tables.xls"`);
     return res.send(excelContent);
   }
 
   // PowerPoint Presentation Slide Deck (.ppt / MSO XML)
-  if (format === "powerpoint" || format === "ppt" || format === "pptx") {
+  if (format === "powerpoint" || format === "ppt") {
     const stats = computeCorpusStatistics(docs, ds.name, "whole", exportOptions);
     const pptContent = generatePowerPointPresentation(stats);
     res.setHeader("Content-Type", "application/vnd.ms-powerpoint; charset=utf-8");
+    res.setHeader("X-SciAI-Export-Format", "mso-presentation-xml-2003");
     res.setHeader("Content-Disposition", `attachment; filename="${safeFilename}_executive_slides.ppt"`);
     return res.send(pptContent);
   }

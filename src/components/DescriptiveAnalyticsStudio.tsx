@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import React, { useState, useEffect, useMemo } from "react";
 import { Dataset, BibliometricDocument, Analysis } from "../types.js";
 import {
@@ -222,7 +223,7 @@ export function DescriptiveAnalyticsStudio({
     setDocumentsError("");
     setDocuments([]);
 
-    fetch(`/api/datasets/${currentDataset.id}/documents?limit=5000`, {
+    apiFetch(`/api/datasets/${currentDataset.id}/documents?limit=5000`, {
       signal: controller.signal,
     })
       .then((res) => {

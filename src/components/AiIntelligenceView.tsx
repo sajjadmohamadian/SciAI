@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import React, { useState } from "react";
 import {
   Analysis,
@@ -140,7 +141,7 @@ You can ask me questions such as:
     setGapMatrixError(null);
     try {
       const currentDataset = datasets.find((d) => d.id === selectedDatasetId);
-      const res = await fetch("/api/ai/research-gap-matrix", {
+      const res = await apiFetch("/api/ai/research-gap-matrix", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -178,7 +179,7 @@ You can ask me questions such as:
     setDiscrepancyError(null);
     try {
       const currentDataset = datasets.find((d) => d.id === selectedDatasetId);
-      const res = await fetch("/api/ai/corpus-discrepancy", {
+      const res = await apiFetch("/api/ai/corpus-discrepancy", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -246,7 +247,7 @@ You can ask me questions such as:
     setRagLoading(true);
 
     try {
-      const res = await fetch("/api/ai/rag-chat", {
+      const res = await apiFetch("/api/ai/rag-chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -297,7 +298,7 @@ You can ask me questions such as:
     setGapsIsPartial(false);
     try {
       const currentDataset = datasets.find((d) => d.id === selectedDatasetId);
-      const res = await fetch("/api/ai/research-gaps", {
+      const res = await apiFetch("/api/ai/research-gaps", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -345,7 +346,7 @@ You can ask me questions such as:
     setManuscriptContent("");
     try {
       const currentDataset = datasets.find((d) => d.id === selectedDatasetId);
-      const res = await fetch("/api/ai/manuscript-section", {
+      const res = await apiFetch("/api/ai/manuscript-section", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -387,7 +388,7 @@ You can ask me questions such as:
     setCitationLoading(true);
     setCitationError(null);
     try {
-      const res = await fetch("/api/ai/citation-context", {
+      const res = await apiFetch("/api/ai/citation-context", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

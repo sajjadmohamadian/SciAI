@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   ThematicEvolutionOutput,
@@ -94,7 +95,7 @@ export function ThematicEvolutionStudio({
   const [slicingMode, setSlicingMode] = useState<"equal_years" | "equal_docs" | "custom">("equal_years");
   const [customCutsStr, setCustomCutsStr] = useState<string>("");
   const [isCustomCuts, setIsCustomCuts] = useState<boolean>(false);
-  const [minKeywordFreq] = useState<number>(1);
+  const minKeywordFreq = 1;
   const [inclusionThreshold, setInclusionThreshold] = useState<number>(0.12);
   const [maxThemesPerSlice, setMaxThemesPerSlice] = useState<number>(5);
   const [trajectoryFilter, setTrajectoryFilter] = useState<string>("all");
@@ -197,25 +198,6 @@ export function ThematicEvolutionStudio({
     return availableKeywords.filter((item) => item.keyword.includes(q));
   }, [availableKeywords, kwSearch]);
 
-  const parseThesaurus = () => {
-    const synonymMap: Record<string, string> = {};
-    for (const rawLine of thesaurusRulesText.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith("#") || !line.includes("=>")) continue;
-      const [left, right] = line.split("=>");
-      const canonical = (right || "").trim().toLowerCase();
-      if (!canonical) continue;
-      for (const variant of (left || "").split(",")) {
-        const v = variant.trim().toLowerCase();
-        if (v) synonymMap[v] = canonical;
-      }
-    }
-    const stopKeywords = stopKeywordsText
-      .split(/[,\r?\n]+/)
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-    return { synonymMap, stopKeywords };
-  };
 
   const loadDefaultAiPresets = () => {
     setThesaurusRulesText([
@@ -260,7 +242,7 @@ export function ThematicEvolutionStudio({
           .filter((n) => !isNaN(n));
       }
 
-      const res = await fetch("/api/thematic/evolution", {
+      const res = await apiFetch("/api/thematic/evolution", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -271,7 +253,8 @@ export function ThematicEvolutionStudio({
           minKeywordFreq,
           inclusionThreshold,
           maxThemesPerSlice,
-          ...parseThesaurus(),
+          synonymMap: parsedThesaurus.synonymMap,
+          stopKeywords: parsedThesaurus.stopKeywords,
         }),
       });
 

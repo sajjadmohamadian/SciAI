@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import React, { useState, useEffect, useMemo } from "react";
 import {
   Dataset,
@@ -103,7 +104,7 @@ export function FrontierDetectionStudio({
     setEnrichingCitations(true);
     setEnrichStatus(null);
     try {
-      const res = await fetch("/api/frontier/enrich-citations", {
+      const res = await apiFetch("/api/frontier/enrich-citations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -134,7 +135,7 @@ export function FrontierDetectionStudio({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/frontier/combined", {
+      const res = await apiFetch("/api/frontier/combined", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

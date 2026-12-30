@@ -1,3 +1,4 @@
+import { apiFetch } from "../utils/apiClient";
 import React, { useState, useEffect, useRef } from "react";
 import { Dataset, Analysis } from "../types.js";
 import { PowerBIDataSources } from "./PowerBIDataSources.js";
@@ -103,7 +104,7 @@ export function PowerBIConnectorStudio({
     const vQuery = requestedVersionId ? `?version_id=${encodeURIComponent(requestedVersionId)}` : "";
     setLoadingModel(true);
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/powerbi/feed/${encodeURIComponent(requestedDatasetId)}${vQuery}`
       );
       const data = res.ok ? await res.json() : null;
@@ -135,7 +136,7 @@ export function PowerBIConnectorStudio({
     setPingStatus({ status: "testing" });
     const start = performance.now();
     try {
-      const res = await fetch(`/api/powerbi/feed/${encodeURIComponent(currentDatasetId)}${versionQuery}`, {
+      const res = await apiFetch(`/api/powerbi/feed/${encodeURIComponent(currentDatasetId)}${versionQuery}`, {
         method: "GET",
       });
       const elapsed = Math.round(performance.now() - start);
@@ -162,7 +163,7 @@ export function PowerBIConnectorStudio({
 
   const handleDownloadPbids = async () => {
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/powerbi/download-pbids?dataset_id=${encodeURIComponent(currentDatasetId)}${versionQuery}`
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
