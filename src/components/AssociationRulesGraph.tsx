@@ -117,6 +117,8 @@ export function AssociationRulesGraph({ documents }: Props) {
     const edgeList = Object.values(edgeMap);
     const maxW = edgeList.reduce((m, e) => Math.max(m, e.weight), 1);
 
+    const docKeywordSets = docKeywords.map((kws) => new Set(kws));
+
     const extractedRules: RuleItem[] = validTuples.map((t, idx) => {
       const sortedByFreq = [...t.items].sort((a, b) => (wordFreq[b] || 0) - (wordFreq[a] || 0));
       const consequent = sortedByFreq[0];
@@ -124,7 +126,10 @@ export function AssociationRulesGraph({ documents }: Props) {
       const antFreq =
         antecedent.length === 1
           ? wordFreq[antecedent[0]] || t.count
-          : Math.max(t.count, Math.min(...antecedent.map((a) => wordFreq[a] || t.count)));
+          : Math.max(
+              t.count,
+              docKeywordSets.reduce((acc, set) => (antecedent.every((a) => set.has(a)) ? acc + 1 : acc), 0)
+            );
       const consFreq = wordFreq[consequent] || 1;
       const supportPct = (t.count / totalDocs) * 100;
       const confidence = Math.min(100, (t.count / Math.max(1, antFreq)) * 100);
@@ -137,7 +142,7 @@ export function AssociationRulesGraph({ documents }: Props) {
         comboLabel: t.items.join(" + "),
         antecedent,
         consequent,
-        ruleLabel: `${antecedent.join(" + ")} ? ${consequent}`,
+        ruleLabel: `${antecedent.join(" + ")} → ${consequent}`,
         supportCount: t.count,
         supportPct,
         confidence,

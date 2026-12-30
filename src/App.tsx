@@ -304,10 +304,18 @@ function WorkspaceApp() {
   const loadDashboard = async () => {
     setLoading(true);
     try {
-      const [dashRes, capsRes] = await Promise.all([
-        fetch("/projects/3e0b5e1f-a2bc-4937-a4f6-9f47d8960a96/dashboard"),
+      const [projectsRes, capsRes] = await Promise.all([
+        fetch("/api/projects"),
         fetch("/api/analysis/capabilities"),
       ]);
+      const projectsPayload = projectsRes.ok ? await projectsRes.json().catch(() => null) : null;
+      const projectsList = Array.isArray(projectsPayload)
+        ? projectsPayload
+        : Array.isArray(projectsPayload?.projects)
+          ? projectsPayload.projects
+          : [];
+      const activeProjectId = projectsList[0]?.id || "default";
+      const dashRes = await fetch(`/projects/${encodeURIComponent(activeProjectId)}/dashboard`);
 
       const dashData = dashRes.ok ? await dashRes.json() : null;
       const capsData = capsRes.ok ? await capsRes.json() : [];

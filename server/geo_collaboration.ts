@@ -146,11 +146,34 @@ export function computeGeographicCollaboration(
     const mcpRatio = totalDocs > 0 ? Math.round((mcpDocs / totalDocs) * 100) / 100 : 0;
 
     const geoMeta = COUNTRY_GEO_METRICS[country.toLowerCase()] || {
-      lat: 20.0 + (country.charCodeAt(0) % 30),
-      lng: 10.0 + (country.charCodeAt(1) % 80),
-      iso: country.slice(0, 2).toUpperCase(),
-      defaultAffiliations: [`National Research Institute of ${country}`, `University of ${country}`],
+      lat: 0,
+      lng: 0,
+      iso: "",
+      defaultAffiliations: [],
     };
+
+    // Extract real top affiliations from corpus documents for this country
+    const affilCounts = new Map<string, number>();
+    countryDocs.forEach((d) => {
+      const rawAffils = (d as any).affiliations || (d as any).C1 || [];
+      const affilList = Array.isArray(rawAffils)
+        ? rawAffils
+        : typeof rawAffils === "string"
+          ? rawAffils.split(";")
+          : [];
+      for (const raw of affilList) {
+        const cleaned = String(raw || "").replace(/^\[[^\]]+\]\s*/, "").trim();
+        if (!cleaned) continue;
+        const primaryInst = cleaned.split(",")[0]?.trim();
+        if (primaryInst && primaryInst.length > 2) {
+          affilCounts.set(primaryInst, (affilCounts.get(primaryInst) || 0) + 1);
+        }
+      }
+    });
+    const realTopAffiliations = Array.from(affilCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([name]) => name);
 
     // Find collaborative partners
     const partners: Array<{ country: string; sharedDocs: number }> = [];
@@ -173,7 +196,7 @@ export function computeGeographicCollaboration(
       mcpDocs,
       mcpRatio,
       hIndex,
-      topAffiliations: geoMeta.defaultAffiliations,
+      topAffiliations: realTopAffiliations,
       partnerCountries: partners,
     });
   });
@@ -289,7 +312,7 @@ export function computeCrossBorderGeopoliticalFlow(
       id: d.id,
       countries: Array.from(countries),
       citations: d.citations || 0,
-      year: d.year || 2023,
+      year: d.year || 0,
     });
   });
 
@@ -311,7 +334,7 @@ export function computeCrossBorderGeopoliticalFlow(
         for (let j = 0; j < cList.length; j++) {
           if (i !== j) {
             const key = `${cList[i]} -> ${cList[j]}`;
-            flowMap.set(key, (flowMap.get(key) || 0) + Math.max(1, Math.round(doc.citations * 0.4 + 1)));
+            flowMap.set(key, (flowMap.get(key) || 0) + 1);
           }
         }
       }

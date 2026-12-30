@@ -45,7 +45,7 @@ export function parseWoS(text: string): CanonicalDocument[] {
     // Publication Year
     const yearStr = fields["PY"] ? fields["PY"][0].trim() : "";
     const parsedYear = parseInt(yearStr, 10);
-    const year = parsedYear && parsedYear > 1900 && parsedYear < 2050 ? parsedYear : 2023;
+    const year = parsedYear && parsedYear > 1900 && parsedYear < 2050 ? parsedYear : 0;
 
     // Source (SO = Publication Name)
     const source = fields["SO"] ? fields["SO"].join(" ") : fields["J9"] ? fields["J9"].join(" ") : "Web of Science Publication";

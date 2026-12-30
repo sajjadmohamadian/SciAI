@@ -53,17 +53,22 @@ interface IntegrityItem {
 }
 
 function classifyIntegrityRecord(doc: any): { category: IntegrityCategory; badgeLabel: string } | null {
-  const title = String(doc?.TI || doc?.title || "");
-  const dt = String(doc?.DT || doc?.documentType || doc?.document_type || "");
-  const combined = `${title} ${dt}`.toLowerCase();
+  const title = String(doc?.TI || doc?.title || "").trim();
+  const dt = String(doc?.DT || doc?.documentType || doc?.document_type || "").trim();
 
-  if (/\bretract(?:ed|ion|s)?\b/i.test(combined)) {
+  if (
+    /\bretract(?:ed|ion)\b/i.test(dt) ||
+    /^(?:retraction(?:\s+(?:note|notice|of))?|retracted(?:\s+article)?)\s*[:\-–—]|\[retracted\]|\bretraction\s+(?:note|notice)\b/i.test(title)
+  ) {
     return { category: "RETRACTION", badgeLabel: "Retraction / Notice" };
   }
-  if (/expression of concern/i.test(combined)) {
+  if (/\bexpression\s+of\s+concern\b/i.test(dt) || /\bexpression\s+of\s+concern\b/i.test(title)) {
     return { category: "EXPRESSION_OF_CONCERN", badgeLabel: "Expression of Concern" };
   }
-  if (/\b(?:erratum|correction|corrigendum)\b/i.test(combined)) {
+  if (
+    /\b(?:erratum|corrigendum|correction)\b/i.test(dt) ||
+    /^(?:erratum|corrigendum|correction(?:\s+to)?|author\s+correction|publisher\s+correction)\s*[:\-–—]|\b(?:erratum|corrigendum|author\s+correction|publisher\s+correction)\b/i.test(title)
+  ) {
     return { category: "CORRECTION_ERRATUM", badgeLabel: "Erratum / Correction" };
   }
   return null;

@@ -164,28 +164,28 @@ describe("Parser & Normalizer Scientific Regression Suite", () => {
   });
 
   describe("Missing Publication Years & Fallbacks", () => {
-    test("createCanonicalDocument supplies default fallback year when missing or out of valid range", () => {
+    test("createCanonicalDocument marks missing or out-of-range year as 0 instead of fabricating 2023", () => {
       const docMissingYear = createCanonicalDocument({
         id: "doc-no-year",
         TI: "Undated Study",
       });
-      assert.equal(docMissingYear.PY, 2023);
+      assert.equal(docMissingYear.PY, 0);
 
       const docAncientYear = createCanonicalDocument({
         id: "doc-bad-year",
         TI: "Bad Year Study",
         PY: 1200, // < 1800
       });
-      assert.equal(docAncientYear.PY, 2023);
+      assert.equal(docAncientYear.PY, 0);
     });
 
-    test("ensureCanonical preserves valid year and handles missing year safely", () => {
+    test("ensureCanonical preserves valid year and marks missing year as 0", () => {
       const valid = ensureCanonical({ id: "v1", title: "Valid", PY: 2021 });
       assert.equal(valid.PY, 2021);
 
       const missing = ensureCanonical({ id: "m1", title: "Missing" });
       assert.equal(typeof missing.PY, "number");
-      assert(missing.PY >= 1800 && missing.PY <= 2050);
+      assert.equal(missing.PY, 0);
     });
   });
 

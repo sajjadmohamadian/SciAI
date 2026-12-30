@@ -58,7 +58,7 @@ export function parseScopusCSV(text: string): CanonicalDocument[] {
     const authorRaw = authorIdx !== -1 ? cols[authorIdx] : "Unknown";
     const authors = splitAuthors(authorRaw);
 
-    let year = 2023;
+    let year = 0;
     if (yearIdx !== -1 && cols[yearIdx]) {
       const parsedYear = parseInt(cols[yearIdx].replace(/\D/g, "").slice(0, 4), 10);
       if (parsedYear && parsedYear > 1900 && parsedYear < 2050) {
@@ -177,7 +177,7 @@ export function parseScopusBibTeX(text: string): CanonicalDocument[] {
 
     const title = fields["title"] || `Scopus Document ${idx}`;
     const authors = fields["author"] ? splitAuthors(fields["author"]) : ["Anonymous"];
-    const year = parseInt(fields["year"] || "2023", 10) || 2023;
+    const year = parseInt(fields["year"] || "0", 10) || 0;
     const source = fields["journal"] || fields["booktitle"] || "Scopus Indexed";
     
     // Note often contains "cited By X"

@@ -35,7 +35,7 @@ export class OpenAiProvider implements AiProvider {
         apiKey,
         ...(baseURL ? { baseURL } : {}),
         defaultHeaders: {
-          "HTTP-Referer": "http://localhost:3000",
+          "HTTP-Referer": (process.env.SCIAI_PUBLIC_URL || process.env.APP_URL || "https://sciai.local").trim(),
           "X-Title": "SciAI Research Intelligence",
         },
       });

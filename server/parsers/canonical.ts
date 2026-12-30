@@ -40,7 +40,7 @@ export function createCanonicalDocument(params: {
   const authors = (params.AU && params.AU.length > 0) ? params.AU : ["Anonymous"];
   const title = (params.TI && params.TI.trim().length > 0) ? params.TI.trim() : `Untitled Document ${params.id}`;
   const source = (params.SO && params.SO.trim().length > 0) ? params.SO.trim() : "Scientific Source";
-  const year = (params.PY && params.PY >= 1800 && params.PY <= 2050) ? params.PY : 2023;
+  const year = (params.PY && params.PY >= 1800 && params.PY <= 2050) ? params.PY : 0;
   const citations = typeof params.TC === "number" && !isNaN(params.TC) ? Math.max(0, params.TC) : 0;
   const doi = normalizeDOI(params.DOI);
 
@@ -107,7 +107,7 @@ export function ensureCanonical(doc: any, fallbackId?: string): CanonicalDocumen
     ? doc.PY
     : typeof doc.year === "number" && !isNaN(doc.year)
     ? doc.year
-    : 2023;
+    : 0;
   const citations = typeof doc.TC === "number" && !isNaN(doc.TC)
     ? Math.max(0, doc.TC)
     : typeof doc.citations === "number" && !isNaN(doc.citations)

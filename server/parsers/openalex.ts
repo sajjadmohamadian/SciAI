@@ -71,7 +71,7 @@ export function parseOpenAlexJSON(data: any): CanonicalDocument[] {
       authors.push(...splitAuthors(item.authors));
     }
 
-    const year = typeof item.publication_year === "number" ? item.publication_year : 2023;
+    const year = typeof item.publication_year === "number" ? item.publication_year : 0;
     
     // Source / Journal
     const source =
@@ -188,7 +188,7 @@ export function parseOpenAlexCSV(text: string): CanonicalDocument[] {
 
     const title = titleIdx !== -1 && cols[titleIdx] ? cols[titleIdx] : `OpenAlex Record ${i}`;
     const authors = authorIdx !== -1 && cols[authorIdx] ? splitAuthors(cols[authorIdx]) : ["Anonymous"];
-    const year = yearIdx !== -1 ? parseInt(cols[yearIdx].replace(/\D/g, ""), 10) || 2023 : 2023;
+    const year = yearIdx !== -1 ? parseInt(cols[yearIdx].replace(/\D/g, ""), 10) || 0 : 0;
     const source = sourceIdx !== -1 && cols[sourceIdx] ? cols[sourceIdx] : "OpenAlex Source";
     const citations = citIdx !== -1 ? parseInt(cols[citIdx].replace(/\D/g, ""), 10) || 0 : 0;
     const doi = doiIdx !== -1 ? cols[doiIdx] : undefined;

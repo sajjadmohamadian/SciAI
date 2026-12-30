@@ -45,9 +45,9 @@ export function parseLens(text: string): CanonicalDocument[] {
           }
 
           // Year
-          let year = 2023;
+          let year = 0;
           if (item.publication_year || item.year) {
-            year = parseInt(String(item.publication_year || item.year), 10) || 2023;
+            year = parseInt(String(item.publication_year || item.year), 10) || 0;
           } else if (item.date_published) {
             const y = parseInt(String(item.date_published).slice(0, 4), 10);
             if (y > 1900 && y < 2050) year = y;
@@ -230,7 +230,7 @@ export function parseLens(text: string): CanonicalDocument[] {
     const authorRaw = authorIdx !== -1 && cols[authorIdx] ? cols[authorIdx] : "Unknown";
     const authors = splitAuthors(authorRaw);
 
-    let year = 2023;
+    let year = 0;
     if (yearIdx !== -1 && cols[yearIdx]) {
       const parsedYear = parseInt(cols[yearIdx].replace(/\D/g, "").slice(0, 4), 10);
       if (parsedYear && parsedYear > 1900 && parsedYear < 2050) {

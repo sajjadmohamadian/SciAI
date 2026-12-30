@@ -45,7 +45,7 @@ export function parseDimensions(text: string): CanonicalDocument[] {
     const authorRaw = authorIdx !== -1 ? cols[authorIdx] : "Unknown";
     const authors = splitAuthors(authorRaw);
 
-    let year = 2023;
+    let year = 0;
     if (yearIdx !== -1 && cols[yearIdx]) {
       const parsedYear = parseInt(cols[yearIdx].replace(/\D/g, "").slice(0, 4), 10);
       if (parsedYear && parsedYear > 1900 && parsedYear < 2050) {

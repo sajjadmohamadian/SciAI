@@ -207,6 +207,7 @@ export function ComparativeBenchmarkingStudio({ datasets }: Props) {
   const [splitCriterion, setSplitCriterion] = useState<"open_access" | "temporal" | "high_impact">("open_access");
   const [report, setReport] = useState<BenchmarkReport | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<
     "overview" | "statistics" | "thematics" | "trends"
@@ -225,18 +226,21 @@ export function ComparativeBenchmarkingStudio({ datasets }: Props) {
       return;
     }
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch("/api/benchmark/compare", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ datasetIdA, datasetIdB, groupMode, splitCriterion }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        setReport(data);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || data?.message || `Benchmark request failed (HTTP ${res.status}).`);
       }
+      setReport(data);
     } catch (err) {
       console.error("Benchmark error:", err);
+      setError(err instanceof Error ? err.message : "Failed to compute comparative benchmark.");
     } finally {
       setLoading(false);
     }
@@ -461,6 +465,12 @@ $\\chi^2$ Elite Papers (Top 10\\% Citations) & $\\chi^2=${s.chiSquareElitePapers
             </div>
           </div>
         </div>
+
+        {error && (
+          <div className="mt-4 rounded-xl border border-status-error-border bg-status-error-bg px-4 py-2.5 text-xs font-medium text-status-error-text">
+            {error}
+          </div>
+        )}
 
         {/* Navigation Sub-Tabs */}
         <div className="mt-5 flex flex-wrap items-center gap-1.5 border-t border-border-default pt-4">

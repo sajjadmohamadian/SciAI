@@ -742,26 +742,38 @@ export function computeSleepingBeauties(
       }
     }
 
-    // Potential Prince identification
-    // Search corpus for influential papers published in awakeningYear .. awakeningYear + 2
-    const candidatePrinces = docs.filter(
-      (d) =>
-        d.id !== doc.id &&
-        d.year >= awakeningYear &&
-        d.year <= awakeningYear + 2 &&
-        (d.citations || 0) > 30
-    );
+    // Verified Prince identification: require an actual citation link in references/CR
+    const targetDoi = String(doc.doi || "").trim().toLowerCase();
+    const targetFirstAuthor = String(doc.authors?.[0] || "").split(/[,\s]+/)[0]?.toLowerCase() || "";
+    const candidatePrinces = docs.filter((d) => {
+      if (d.id === doc.id || d.year < awakeningYear || d.year > awakeningYear + 2) return false;
+      const refs = Array.isArray((d as any).references)
+        ? (d as any).references
+        : Array.isArray((d as any).CR)
+          ? (d as any).CR
+          : typeof (d as any).CR === "string"
+            ? String((d as any).CR).split(";")
+            : [];
+      if (refs.length === 0) return false;
+      return refs.some((r: unknown) => {
+        const refText = String(r || "").toLowerCase();
+        if (targetDoi && refText.includes(targetDoi)) return true;
+        if (targetFirstAuthor.length >= 3 && refText.includes(targetFirstAuthor) && refText.includes(String(pubYear))) return true;
+        return false;
+      });
+    });
 
-    let princeTitle = "Breakthrough citation in applied field";
-    let princeContext = `Awakened in ${awakeningYear} after ${sleepYears} years of low scientific visibility`;
-    let jumpFactor = Math.round((c_max / Math.max(1, sleepDepth)) * 10) / 10;
+    const jumpFactor = Math.round((c_max / Math.max(1, sleepDepth)) * 10) / 10;
+    let princeInfo: SleepingBeautyItem["princeInfo"] = undefined;
 
     if (candidatePrinces.length > 0) {
-      // Pick highest cited candidate Prince
       candidatePrinces.sort((a, b) => (b.citations || 0) - (a.citations || 0));
       const p = candidatePrinces[0];
-      princeTitle = `"${p.title.slice(0, 65)}..." by ${p.authors[0] || "Unknown"} (${p.year})`;
-      princeContext = `Catalyzed by rapid mainstream adoption in ${p.year} (${jumpFactor}x citation velocity increase).`;
+      princeInfo = {
+        potentialPrinceWork: `"${p.title.slice(0, 65)}${p.title.length > 65 ? "..." : ""}" by ${p.authors[0] || "Unknown"} (${p.year})`,
+        awakeningContext: `Verified citing work published in ${p.year} (${jumpFactor}x citation velocity increase).`,
+        citationJumpFactor: jumpFactor,
+      };
     }
 
     if (keB >= beautyThresh || vanRaanB >= 15) {
@@ -783,11 +795,7 @@ export function computeSleepingBeauties(
         peakYear: pubYear + t_m,
         peakCitations: c_max,
         citationTrajectory: trajectory,
-        princeInfo: {
-          potentialPrinceWork: princeTitle,
-          awakeningContext: princeContext,
-          citationJumpFactor: jumpFactor,
-        },
+        ...(princeInfo ? { princeInfo } : {}),
       });
     }
   }

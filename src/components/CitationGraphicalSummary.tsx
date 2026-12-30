@@ -81,21 +81,33 @@ export function CitationGraphicalSummary({ documents }: Props) {
 
     // ???????? ??????? 95% ???? Mean, Median, StDev
     const seMean = stDev / Math.sqrt(n);
+    const df = Math.max(1, n - 1);
+    const t95 =
+      df === 1 ? 12.706
+      : df === 2 ? 4.303
+      : df === 3 ? 3.182
+      : df === 4 ? 2.776
+      : df === 5 ? 2.571
+      : 1.95996 + 2.37227 / df + 2.8225 / (df * df);
     const z95 = 1.95996;
-    const ciMeanLow = Math.max(0, mean - z95 * seMean);
-    const ciMeanHigh = mean + z95 * seMean;
+    const ciMeanLow = Math.max(0, mean - t95 * seMean);
+    const ciMeanHigh = mean + t95 * seMean;
 
-    // ???? ??????? 95% ???? ????? (Order Statistics)
+    // 95% Distribution-Free Confidence Interval for Median (Order Statistics)
     const medOffset = Math.ceil((z95 * Math.sqrt(n)) / 2);
     const medLowIdx = Math.max(0, Math.floor(n / 2) - medOffset);
     const medHighIdx = Math.min(n - 1, Math.floor(n / 2) + medOffset);
     const ciMedLow = vals[medLowIdx];
     const ciMedHigh = vals[medHighIdx];
 
-    // ???? ??????? 95% ???? ?????? ?????
-    const seStDev = stDev / Math.sqrt(Math.max(1, 2 * (n - 1)));
-    const ciStDevLow = Math.max(0, stDev - z95 * seStDev);
-    const ciStDevHigh = stDev + z95 * seStDev;
+    // Kurtosis-adjusted 95% Confidence Interval for StDev (non-normal skewed distributions)
+    const excessKurtosis =
+      stDev > 0 && n > 3
+        ? vals.reduce((acc, v) => acc + Math.pow((v - mean) / stDev, 4), 0) / n - 3
+        : 0;
+    const seStDev = stDev * Math.sqrt(Math.max(0.5, (excessKurtosis + 2)) / Math.max(1, 4 * df));
+    const ciStDevLow = Math.max(0, stDev - t95 * seStDev);
+    const ciStDevHigh = stDev + t95 * seStDev;
 
     // ????? ???????? ???????-??????? (Anderson-Darling A^2)
     let aSquared = 0;

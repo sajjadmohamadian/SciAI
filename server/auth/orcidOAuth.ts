@@ -12,8 +12,12 @@ export function getOrcidBaseUrl(): string {
 }
 
 export function getOrcidRedirectUri(): string {
+  const explicit = (process.env.ORCID_REDIRECT_URI || "").trim();
+  if (explicit) return explicit;
+  const publicUrl = (process.env.SCIAI_PUBLIC_URL || process.env.APP_URL || "").trim().replace(/\/+$/, "");
+  if (publicUrl) return `${publicUrl}/api/auth/orcid/callback`;
   const port = process.env.PORT || "3000";
-  return (process.env.ORCID_REDIRECT_URI || `http://localhost:${port}/api/auth/orcid/callback`).trim();
+  return `http://localhost:${port}/api/auth/orcid/callback`;
 }
 
 export function buildOrcidAuthorizeUrl(state: string): string {

@@ -48,7 +48,7 @@ export function parsePubMed(text: string): CanonicalDocument[] {
     const authors = rawAuthors.map(clean).filter((a) => a.length > 0);
 
     // Publication Date / Year
-    let year = 2023;
+    let year = 0;
     const dp = fields["DP"] ? fields["DP"][0] : fields["DA"] ? fields["DA"][0] : "";
     const yearMatch = dp.match(/\b(19\d{2}|20\d{2})\b/);
     if (yearMatch) {

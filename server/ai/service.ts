@@ -751,28 +751,57 @@ export async function generateMultiCorpusDiscrepancyAnalysis(
   corpusDocs: BibliometricDocument[]
 ): Promise<AiServiceResult<MultiCorpusDiscrepancyOutput>> {
   const total = corpusDocs.length;
-  const counts = { WoS: 0, Scopus: 0, PubMed: 0 };
+  const buckets: Record<"WoS" | "Scopus" | "PubMed", BibliometricDocument[]> = { WoS: [], Scopus: [], PubMed: [] };
   corpusDocs.forEach((d) => {
     const src = String(d.DB || d.source || "WoS").toLowerCase();
-    if (src.includes("scopus")) counts.Scopus += 1;
-    else if (src.includes("pubmed") || src.includes("medline")) counts.PubMed += 1;
-    else counts.WoS += 1;
+    if (src.includes("scopus")) buckets.Scopus.push(d);
+    else if (src.includes("pubmed") || src.includes("medline")) buckets.PubMed.push(d);
+    else buckets.WoS.push(d);
   });
+
+  const buildDbMetric = (database: "WoS" | "Scopus" | "PubMed") => {
+    const docs = buckets[database];
+    const n = docs.length;
+    const totalCites = docs.reduce((acc, d) => acc + (Number(d.citations) || 0), 0);
+    const oaCount = docs.filter((d: any) => Boolean(d.is_oa || d.open_access || d.oa_status)).length;
+    const fundingCount = docs.filter((d: any) => Boolean(d.funding || d.FU || d.FX || (Array.isArray(d.funders) && d.funders.length > 0))).length;
+    const abstractCount = docs.filter((d: any) => String(d.abstract || d.AB || "").trim().length > 20).length;
+    const structuredAuthorCount = docs.filter((d: any) => Array.isArray(d.authors) && d.authors.length > 0).length;
+    const disambiguation =
+      n === 0 ? "Unavailable"
+      : structuredAuthorCount / n >= 0.8 ? "Structured Authors"
+      : "Low (Raw Text)";
+
+    return {
+      database,
+      docCount: n,
+      exclusiveDocCount: n,
+      exclusiveRatio: total ? Number(((n / total) * 100).toFixed(1)) : 0,
+      coverageRatio: total ? Number(((n / total) * 100).toFixed(1)) : 0,
+      avgCitationsRecorded: n ? Number((totalCites / n).toFixed(2)) : 0,
+      openAccessCoveragePct: n ? Number(((oaCount / n) * 100).toFixed(1)) : 0,
+      authorDisambiguationQuality: disambiguation,
+      fundingInformationCoveragePct: n ? Number(((fundingCount / n) * 100).toFixed(1)) : 0,
+      abstractCompletenessPct: n ? Number(((abstractCount / n) * 100).toFixed(1)) : 0,
+    };
+  };
+
+  const databaseMetrics = [buildDbMetric("WoS"), buildDbMetric("Scopus"), buildDbMetric("PubMed")];
+  const nonEmptyMetrics = databaseMetrics.filter((m) => m.docCount > 0);
+  const citationLeader = nonEmptyMetrics.length > 0
+    ? [...nonEmptyMetrics].sort((a, b) => b.avgCitationsRecorded - a.avgCitationsRecorded)[0].database
+    : "unavailable";
 
   return available({
     dataset_id: datasetId,
     dataset_name: datasetName,
     totalUniqueUnionDocs: total,
     databasesCompared: ["WoS", "Scopus", "PubMed"],
-    databaseMetrics: [
-      { database: "WoS", docCount: counts.WoS, exclusiveDocCount: counts.WoS, exclusiveRatio: total ? Number(((counts.WoS / total) * 100).toFixed(1)) : 0, coverageRatio: total ? Number(((counts.WoS / total) * 100).toFixed(1)) : 0, avgCitationsRecorded: 0, openAccessCoveragePct: 0, authorDisambiguationQuality: "Low (Raw Text)", fundingInformationCoveragePct: 0, abstractCompletenessPct: 0 },
-      { database: "Scopus", docCount: counts.Scopus, exclusiveDocCount: counts.Scopus, exclusiveRatio: total ? Number(((counts.Scopus / total) * 100).toFixed(1)) : 0, coverageRatio: total ? Number(((counts.Scopus / total) * 100).toFixed(1)) : 0, avgCitationsRecorded: 0, openAccessCoveragePct: 0, authorDisambiguationQuality: "Low (Raw Text)", fundingInformationCoveragePct: 0, abstractCompletenessPct: 0 },
-      { database: "PubMed", docCount: counts.PubMed, exclusiveDocCount: counts.PubMed, exclusiveRatio: total ? Number(((counts.PubMed / total) * 100).toFixed(1)) : 0, coverageRatio: total ? Number(((counts.PubMed / total) * 100).toFixed(1)) : 0, avgCitationsRecorded: 0, openAccessCoveragePct: 0, authorDisambiguationQuality: "Low (Raw Text)", fundingInformationCoveragePct: 0, abstractCompletenessPct: 0 },
-    ],
-    vennIntersections: { wosOnly: counts.WoS, scopusOnly: counts.Scopus, pubmedOnly: counts.PubMed, wosScopusOverlap: 0, wosPubmedOverlap: 0, scopusPubmedOverlap: 0, tripleUnionOverlap: 0 },
+    databaseMetrics,
+    vennIntersections: { wosOnly: buckets.WoS.length, scopusOnly: buckets.Scopus.length, pubmedOnly: buckets.PubMed.length, wosScopusOverlap: 0, wosPubmedOverlap: 0, scopusPubmedOverlap: 0, tripleUnionOverlap: 0 },
     fieldBiases: [],
     synthesizedReport: {
-      citationInflationLeader: "unavailable",
+      citationInflationLeader: citationLeader,
       clinicalDepthLeader: "unavailable",
       eliteSelectivityLeader: "unavailable",
       recommendedIndexingStrategy: "Computed source counts are available from imported bibliographic records; cross-database overlap quality is unavailable without canonical source identifiers.",
