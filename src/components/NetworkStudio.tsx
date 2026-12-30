@@ -147,7 +147,7 @@ export function computeNetworkData(
   clusterCount: number = 5,
   normalization: NormalizationMethod = "association_strength"
 ) {
-  const nodeMap = new Map<string, { count: number; yearSum: number; citSum: number }>();
+  const nodeMap = new Map<string, { count: number; yearSum: number; yearCount: number; citSum: number }>();
   const linkMap = new Map<string, number>();
 
   // Design System categorical palette (6-hue sequence + harmonic extensions)
@@ -176,7 +176,8 @@ export function computeNetworkData(
 
   records.forEach((doc: any, docIdx: number) => {
     let entities: string[] = [];
-    const year = Number(doc.year || doc.PY || 2023);
+    const rawYear = Number(doc.year ?? doc.PY);
+    const year = Number.isFinite(rawYear) && rawYear > 0 ? rawYear : null;
     const cit = Number(doc.citations || doc.TC || 0);
 
     if (category === "citation_documents" || category === "coupling_documents") {
@@ -235,9 +236,12 @@ export function computeNetworkData(
 
     const unique = Array.from(new Set(entities)).slice(0, 20);
     unique.forEach((ent) => {
-      const cur = nodeMap.get(ent) || { count: 0, yearSum: 0, citSum: 0 };
+      const cur = nodeMap.get(ent) || { count: 0, yearSum: 0, yearCount: 0, citSum: 0 };
       cur.count += 1;
-      cur.yearSum += year;
+      if (year !== null) {
+        cur.yearSum += year;
+        cur.yearCount += 1;
+      }
       cur.citSum += cit;
       nodeMap.set(ent, cur);
     });
@@ -574,7 +578,7 @@ export function computeNetworkData(
       eigenvector,
       pagerank,
       clustering_coefficient: clusteringCoeff,
-      avg_pub_year: meta.count > 0 ? Math.round(meta.yearSum / meta.count) : 2023,
+      avg_pub_year: meta.yearCount > 0 ? Math.round(meta.yearSum / meta.yearCount) : 0,
       avg_citations: meta.count > 0 ? Number((meta.citSum / meta.count).toFixed(1)) : 0,
       cluster: assignedCluster,
       cluster_name: `Cluster #${assignedCluster}`,
@@ -638,7 +642,7 @@ export function computeNetworkData(
     node_count: cNodes.length,
     top_members: cNodes.slice(0, 5).map((n) => n.label),
     total_strength: cNodes.reduce((acc, n) => acc + n.total_link_strength, 0),
-    avg_year: Math.round(cNodes.reduce((acc, n) => acc + n.avg_pub_year, 0) / (cNodes.length || 1)),
+    avg_year: (() => { const dated = cNodes.filter((n) => n.avg_pub_year > 0); return dated.length > 0 ? Math.round(dated.reduce((acc, n) => acc + n.avg_pub_year, 0) / dated.length) : 0; })(),
   }));
 
   return {
@@ -1198,7 +1202,7 @@ export function NetworkStudio({
 
   const overlayScale = useMemo(() => {
     if (overlayMetric === "year") {
-      const years = networkReport.nodes.map((n) => n.avg_pub_year);
+      const years = (() => { const dated = networkReport.nodes.map((n) => n.avg_pub_year).filter((y) => y > 0); return dated.length > 0 ? dated : [0]; })();
       const min = Math.min(...years);
       const max = Math.max(...years);
       return d3.scaleSequential(d3.interpolateViridis).domain([min, max || min + 1]);

@@ -17,6 +17,8 @@ import {
   validateResearchGaps,
 } from "./schemas.js";
 
+import { extractCleanTokens } from "../text_classifier.js";
+
 export interface AiRequestOptions {
   provider?: unknown;
   fallback?: unknown;
@@ -187,13 +189,37 @@ export async function detectResearchGapsAndWhiteSpaces(
     unexplored_intersections: [],
     future_trend_forecasts: [],
   };
+
+  const cleanClusters = (clusters || [])
+    .filter((c) => c && (c.name || (c.top_members && c.top_members.length > 0)))
+    .sort((a, b) => (Number(b.size) || 0) - (Number(a.size) || 0))
+    .slice(0, 15)
+    .map((c) => ({
+      name: String(c.name || "Unnamed Cluster").slice(0, 120),
+      size: Number(c.size) || 0,
+      top_members: (c.top_members || []).slice(0, 12).map((m) => String(m).slice(0, 80)),
+    }));
+  const cleanMotor = (motorThemes || []).map((t) => String(t).trim()).filter(Boolean).slice(0, 20);
+  const cleanNiche = (nicheThemes || []).map((t) => String(t).trim()).filter(Boolean).slice(0, 20);
+  const cleanRecent = (recentKeywords || []).map((t) => String(t).trim()).filter(Boolean).slice(0, 25);
+
+  if (
+    cleanClusters.length === 0 &&
+    cleanMotor.length === 0 &&
+    cleanNiche.length === 0 &&
+    cleanRecent.length === 0
+  ) {
+    const msg = "No thematic clusters, motor/niche themes, or recent keywords are available yet. Run clustering or thematic analysis first.";
+    return unavailable(fallback, createUnavailableProvenance([], [msg]), [msg]);
+  }
+
   const prompt = withGroundingPolicy(`Identify possible research gaps and hypotheses for dataset "${datasetName}" using only supplied context.
 
-Active Clusters:
-${JSON.stringify(clusters, null, 2)}
-Motor Themes: ${motorThemes.join(", ") || "unavailable"}
-Niche Themes: ${nicheThemes.join(", ") || "unavailable"}
-Recent Keywords: ${recentKeywords.join(", ") || "unavailable"}
+Active Clusters (Top ${cleanClusters.length}):
+${JSON.stringify(cleanClusters, null, 2)}
+Motor Themes: ${cleanMotor.join(", ") || "unavailable"}
+Niche Themes: ${cleanNiche.join(", ") || "unavailable"}
+Recent Keywords: ${cleanRecent.join(", ") || "unavailable"}
 
 Return JSON with exactly these top-level keys: white_spaces, unexplored_intersections, and future_trend_forecasts. Each white_spaces item must contain title (string), rationale (string), bridging_topics (string array), and potential_impact (string). Each unexplored_intersections item must contain topic_a (string), topic_b (string), and hypothesis (string). Each future_trend_forecasts item must contain concept (string), projected_growth (string), and trajectory_rationale (string). Return only valid JSON; do not rename white_spaces to research_gaps. The white_spaces key is a compatibility field whose values should be research gaps.`, "Research gaps are hypotheses/suggestions, not measured discoveries. Avoid unsupported growth rates.");
 
@@ -209,6 +235,15 @@ export async function generateManuscriptSection(
   summaryMetrics: Record<string, unknown>,
   options?: AiRequestOptions
 ): Promise<AiServiceResult<string>> {
+  const validMetricEntries = Object.entries(summaryMetrics || {}).filter(
+    ([, v]) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0)
+  );
+  if (validMetricEntries.length === 0) {
+    const msg = "Cannot draft manuscript section without computed empirical corpus metrics. Run at least one bibliometric analysis first.";
+    return unavailable("unavailable", createUnavailableProvenance([], [msg]), [msg]);
+  }
+  const cleanMetrics = Object.fromEntries(validMetricEntries);
+
   const sectionDirective =
     section === "hypotheses"
       ? "Generate 3 to 4 formal, testable scientometric research hypotheses (H1, H2, H3...) grounded directly in the supplied corpus metrics (e.g., Lotka's beta skew, Bradford core concentration, collaboration index, annual growth rate). Do NOT write an Abstract; output only structured Hypotheses with brief empirical rationale for each."
@@ -224,7 +259,7 @@ Section Requirement:
 ${sectionDirective}
 
 Empirical Corpus Metrics:
-${JSON.stringify(summaryMetrics, null, 2)}
+${JSON.stringify(cleanMetrics, null, 2)}
 
 Use only supplied metrics. Do NOT substitute another section type. If a specific detail is not present in the metrics, explicitly note its scope limitation rather than inventing numbers.`, "Do not add unsupported study details, coefficients, databases, or findings.");
 
@@ -252,17 +287,115 @@ export async function analyzeCitationContexts(
     sentiment_summary: "unavailable",
     exemplar_analyses: [],
   };
-  const prompt = withGroundingPolicy(`Analyze citation context and rhetorical intent from these supplied representative works only.
 
-Representative Publications:
-${JSON.stringify(samplePapers.slice(0, 10), null, 2)}
+  const validSamples = (samplePapers || [])
+    .filter((p) => p && typeof p.title === "string" && p.title.trim().length > 0)
+    .slice(0, 10)
+    .map((p) => ({
+      title: p.title.trim().slice(0, 240),
+      abstract: typeof p.abstract === "string" && p.abstract.trim().length >= 30 ? p.abstract.trim().slice(0, 700) : undefined,
+      citations: typeof p.citations === "number" && Number.isFinite(p.citations) ? p.citations : undefined,
+    }));
 
-Return JSON with affirmative_adoption, methodological_application, conceptual_background, critical_comparative, sentiment_summary, and exemplar_analyses. Use "unavailable" for percentages if abstracts or citation contexts are insufficient.`, "Do not estimate percentages unless supported by supplied context; missing values must be unavailable.");
+  const withAbstractCount = validSamples.filter((p) => Boolean(p.abstract)).length;
+  if (validSamples.length === 0 || withAbstractCount === 0) {
+    const msg = "Citation context analysis is unavailable: no sample papers with abstracts or full-text citing sentences were supplied.";
+    return unavailable(fallback, createUnavailableProvenance([], [msg]), [msg]);
+  }
+
+  const scopeWarning = "Scope limitation: only titles and abstracts (not full-text citing sentences) are available; rhetorical intent percentages remain unavailable unless explicitly supported by citing context.";
+
+  const prompt = withGroundingPolicy(`Analyze potential rhetorical framing from these supplied representative works only. Note that only titles and abstracts (not full-text citing sentences from downstream papers) are provided.
+
+Representative Publications (${validSamples.length} works, ${withAbstractCount} with abstracts):
+${JSON.stringify(validSamples, null, 2)}
+
+Return JSON with affirmative_adoption, methodological_application, conceptual_background, critical_comparative, sentiment_summary, and exemplar_analyses. Because full-text citing sentences are not supplied, set affirmative_adoption, methodological_application, conceptual_background, and critical_comparative to "unavailable" rather than inventing citation-intent percentages. In sentiment_summary and exemplar_analyses, summarize only what is observable in the supplied abstracts.`, "Do not estimate citation-intent percentages without full-text citing sentences; missing values must be unavailable.");
 
   const result = await callAiJson<unknown>({ task: "citation_context", prompt, responseFormat: "json", temperature: 0.1, ...parseOptions(options) });
   const parsed = result.status === "available" ? validateCitationContext(result.content) : null;
-  if (parsed) return available(parsed as typeof fallback, result.provenance, result.warnings);
-  return unavailable(fallback, result.provenance, result.warnings);
+  if (parsed) {
+    return available(parsed as typeof fallback, result.provenance, [scopeWarning, ...result.warnings]);
+  }
+  return unavailable(fallback, result.provenance, [scopeWarning, ...result.warnings]);
+}
+
+interface RagYearFilter {
+  minYear?: number;
+  maxYear?: number;
+  label: string;
+}
+
+const RAG_META_STOPWORDS = new Set([
+  "most", "cited", "citations", "citation", "top", "highest", "influential",
+  "documents", "document", "papers", "paper", "articles", "article", "publications", "publication",
+  "published", "after", "before", "since", "until", "between", "from", "year", "years",
+  "latest", "newest", "recent", "recently", "oldest", "earliest", "first",
+  "list", "show", "give", "find", "what", "which", "who", "summarize", "summary",
+]);
+
+function extractRagTokens(text: string): string[] {
+  const clean = extractCleanTokens(text, false);
+  const years = text.match(/\b(?:19|20)\d{2}\b/g) || [];
+  const unicodeWords = (text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []).filter(
+    (w) => !/^[a-z0-9]+$/.test(w)
+  );
+  return [...clean, ...years, ...unicodeWords];
+}
+
+function parseDocYear(doc: BibliometricDocument): number | null {
+  const rawYear = Number(doc.year ?? (doc as any).PY);
+  const maxValid = new Date().getFullYear() + 1;
+  return Number.isFinite(rawYear) && rawYear > 1900 && rawYear <= maxValid
+    ? Math.floor(rawYear)
+    : null;
+}
+
+function parseQueryYearFilter(query: string): RagYearFilter | null {
+  const q = query.trim();
+
+  const rangeMatch = q.match(
+    /(?:between|from|\u0627\u0632)\s+((?:19|20)\d{2})\s*(?:and|to|\u062a\u0627|-|\u2013)\s*((?:19|20)\d{2})/i
+  );
+  if (rangeMatch) {
+    const y1 = Number(rangeMatch[1]);
+    const y2 = Number(rangeMatch[2]);
+    const minYear = Math.min(y1, y2);
+    const maxYear = Math.max(y1, y2);
+    return { minYear, maxYear, label: `${minYear}-${maxYear}` };
+  }
+
+  const afterMatch = q.match(/(?:after|post[-\s]|>|\u0628\u0639\u062f\s*\u0627\u0632)\s*((?:19|20)\d{2})/i);
+  if (afterMatch) {
+    const y = Number(afterMatch[1]);
+    return { minYear: y + 1, label: `> ${y}` };
+  }
+
+  const sinceMatch = q.match(/(?:since|>=|\u0627\u0632\s*\u0633\u0627\u0644)\s*((?:19|20)\d{2})/i);
+  if (sinceMatch) {
+    const y = Number(sinceMatch[1]);
+    return { minYear: y, label: `>= ${y}` };
+  }
+
+  const beforeMatch = q.match(/(?:before|pre[-\s]|<|\u0642\u0628\u0644\s*\u0627\u0632)\s*((?:19|20)\d{2})/i);
+  if (beforeMatch) {
+    const y = Number(beforeMatch[1]);
+    return { maxYear: y - 1, label: `< ${y}` };
+  }
+
+  const untilMatch = q.match(/(?:until|<=|\u062a\u0627\s*\u0633\u0627\u0644)\s*((?:19|20)\d{2})/i);
+  if (untilMatch) {
+    const y = Number(untilMatch[1]);
+    return { maxYear: y, label: `<= ${y}` };
+  }
+
+  const exactMatch = q.match(/(?:in|year|\u0633\u0627\u0644)\s+((?:19|20)\d{2})/i);
+  if (exactMatch) {
+    const y = Number(exactMatch[1]);
+    return { minYear: y, maxYear: y, label: `= ${y}` };
+  }
+
+  return null;
 }
 
 export async function executeScientometricRAG(
@@ -272,11 +405,83 @@ export async function executeScientometricRAG(
   analysesSummary: Array<Record<string, unknown>>,
   options?: AiRequestOptions
 ): Promise<AiServiceResult<string>> {
-  const queryTerms = query.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
-  const docTermLists = corpusDocuments.map((doc) => {
-    const raw = `${doc.title || ""} ${(doc.keywords || []).join(" ")} ${doc.abstract || ""}`;
-    return raw.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+  const yearFilter = parseQueryYearFilter(query);
+  const filteredDocs = yearFilter
+    ? corpusDocuments.filter((doc) => {
+        const y = parseDocYear(doc);
+        if (y === null) return false;
+        if (yearFilter.minYear !== undefined && y < yearFilter.minYear) return false;
+        if (yearFilter.maxYear !== undefined && y > yearFilter.maxYear) return false;
+        return true;
+      })
+    : corpusDocuments;
+
+  const wantsMostCited =
+    /\b(most[-\s]?cited|top[-\s]?cited|highest[-\s]?cited|most influential|highest citations|top papers)\b|\u067e\u0631\u0627\u0633\u062a\u0646\u0627\u062f/i.test(
+      query
+    );
+  const wantsNewest =
+    /\b(latest|newest|most recent|recently published)\b|\u062c\u062f\u06cc\u062f\u062a\u0631\u06cc\u0646/i.test(
+      query
+    );
+  const wantsOldest =
+    /\b(oldest|earliest|first published)\b|\u0642\u062f\u06cc\u0645\u06cc[\u200c\s]?\u062a\u0631\u06cc\u0646/i.test(
+      query
+    );
+
+  const allQueryTerms = extractRagTokens(query);
+  const contentQueryTerms = allQueryTerms.filter(
+    (t) => !RAG_META_STOPWORDS.has(t) && !/^(?:19|20)\d{2}$/.test(t)
+  );
+  const scoringTerms = contentQueryTerms.length > 0 ? contentQueryTerms : allQueryTerms;
+
+  // Compute deterministic aggregate statistics on the active (filtered) subset
+  const validYears = filteredDocs
+    .map(parseDocYear)
+    .filter((y): y is number => y !== null)
+    .sort((a, b) => a - b);
+  const citationsArr = filteredDocs
+    .map((d) => Math.max(0, Number(d.citations ?? (d as any).TC ?? 0) || 0))
+    .sort((a, b) => a - b);
+  const totalCitations = citationsArr.reduce((acc, c) => acc + c, 0);
+  const medianCitations =
+    citationsArr.length > 0 ? citationsArr[Math.floor(citationsArr.length / 2)] : 0;
+
+  const sourceCounts = new Map<string, number>();
+  const authorCounts = new Map<string, number>();
+  for (const doc of filteredDocs) {
+    const src = (doc.source || "").trim();
+    if (src) sourceCounts.set(src, (sourceCounts.get(src) || 0) + 1);
+    for (const a of doc.authors || []) {
+      const name = String(a || "").trim();
+      if (name) authorCounts.set(name, (authorCounts.get(name) || 0) + 1);
+    }
+  }
+  const topSources = [...sourceCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([source, count]) => ({ source, count }));
+  const topAuthors = [...authorCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8)
+    .map(([author, count]) => ({ author, count }));
+
+  // Index title, keywords, abstract, authors, source, year, and country
+  const docTermLists = filteredDocs.map((doc) => {
+    const yearVal = parseDocYear(doc);
+    const countryVal = String((doc as any).country || "");
+    const rawText = [
+      doc.title || "",
+      (doc.keywords || []).join(" "),
+      doc.abstract || "",
+      (doc.authors || []).join(" "),
+      doc.source || "",
+      countryVal,
+      yearVal !== null ? String(yearVal) : "",
+    ].join(" ");
+    return extractRagTokens(rawText);
   });
+
   const docCount = Math.max(1, docTermLists.length);
   const dfMap = new Map<string, number>();
   for (const terms of docTermLists) {
@@ -284,7 +489,9 @@ export async function executeScientometricRAG(
       dfMap.set(term, (dfMap.get(term) || 0) + 1);
     }
   }
-  const scoredDocs = corpusDocuments.map((doc, idx) => {
+
+  let lexicalMatchCount = 0;
+  const scoredDocs = filteredDocs.map((doc, idx) => {
     const terms = docTermLists[idx] || [];
     const len = Math.max(1, terms.length);
     const tfMap = new Map<string, number>();
@@ -292,40 +499,100 @@ export async function executeScientometricRAG(
       tfMap.set(t, (tfMap.get(t) || 0) + 1);
     }
     let tfidfScore = 0;
-    for (const qt of queryTerms) {
+    for (const qt of scoringTerms) {
       const tf = (tfMap.get(qt) || 0) / len;
       const df = dfMap.get(qt) || 0;
       const idf = df > 0 ? Math.log((1 + docCount) / (1 + df)) + 1 : 0;
       tfidfScore += tf * idf * 100;
     }
-    const citationBoost = Math.log1p(Math.max(0, doc.citations || 0)) * 0.25;
-    return { doc, score: tfidfScore + citationBoost };
-  }).sort((a, b) => b.score - a.score);
+    if (tfidfScore > 0) lexicalMatchCount += 1;
+
+    const citations = Math.max(0, Number(doc.citations ?? (doc as any).TC ?? 0) || 0);
+    const yearVal = parseDocYear(doc) ?? 0;
+    // Apply citation boost only when there is an actual lexical match
+    const citationBoost = tfidfScore > 0 ? Math.log1p(citations) * 0.25 : 0;
+    return { doc, tfidfScore, score: tfidfScore + citationBoost, citations, yearVal };
+  });
+
+  const isPureRankingQuery = contentQueryTerms.length === 0 && (wantsMostCited || wantsNewest || wantsOldest);
+
+  if (isPureRankingQuery && wantsMostCited) {
+    scoredDocs.sort((a, b) => b.citations - a.citations || b.yearVal - a.yearVal);
+  } else if (isPureRankingQuery && wantsNewest) {
+    scoredDocs.sort((a, b) => b.yearVal - a.yearVal || b.citations - a.citations);
+  } else if (isPureRankingQuery && wantsOldest) {
+    scoredDocs.sort((a, b) => (a.yearVal || 9999) - (b.yearVal || 9999) || b.citations - a.citations);
+  } else if (wantsMostCited && lexicalMatchCount > 0) {
+    scoredDocs.sort((a, b) => {
+      const aHas = a.tfidfScore > 0 ? 1 : 0;
+      const bHas = b.tfidfScore > 0 ? 1 : 0;
+      if (aHas !== bHas) return bHas - aHas;
+      return b.citations - a.citations || b.score - a.score;
+    });
+  } else if (lexicalMatchCount > 0) {
+    scoredDocs.sort((a, b) => b.score - a.score || b.citations - a.citations);
+  } else {
+    scoredDocs.sort((a, b) => b.citations - a.citations || b.yearVal - a.yearVal);
+  }
+
   const topContextDocs = scoredDocs.slice(0, 15).map((s) => ({
     title: s.doc.title,
     authors: (s.doc.authors || []).slice(0, 4).join(", "),
-    year: s.doc.year,
-    journal: s.doc.source,
-    citations: s.doc.citations,
-    doi: s.doc.doi,
-    keywords: (s.doc.keywords || []).slice(0, 5),
-    abstract: s.doc.abstract ? `${s.doc.abstract.slice(0, 300)}...` : "unavailable",
+    year: parseDocYear(s.doc) ?? "unavailable",
+    journal: s.doc.source || "unavailable",
+    citations: s.citations,
+    doi: s.doc.doi || "unavailable",
+    keywords: (s.doc.keywords || []).slice(0, 6),
+    abstract: s.doc.abstract
+      ? s.doc.abstract.length > 500
+        ? `${s.doc.abstract.slice(0, 500)}...`
+        : s.doc.abstract
+      : "unavailable",
   }));
 
-  const prompt = withGroundingPolicy(`Answer the researcher's inquiry using only the supplied corpus context and analytical summaries.
+  const corpusSummary = {
+    totalCorpusDocuments: corpusDocuments.length,
+    filteredDocumentsCount: filteredDocs.length,
+    appliedYearFilter: yearFilter ? yearFilter.label : "none",
+    rankingMode: isPureRankingQuery
+      ? wantsMostCited
+        ? "most_cited"
+        : wantsNewest
+        ? "newest"
+        : "oldest"
+      : lexicalMatchCount > 0
+      ? "tfidf_metadata_relevance"
+      : "fallback_top_cited_no_lexical_match",
+    lexicalMatchedDocumentsCount: lexicalMatchCount,
+    yearRange:
+      validYears.length > 0 ? `${validYears[0]}-${validYears[validYears.length - 1]}` : "unavailable",
+    citations: {
+      total: totalCitations,
+      mean: filteredDocs.length > 0 ? Number((totalCitations / filteredDocs.length).toFixed(2)) : 0,
+      median: medianCitations,
+      max: citationsArr.length > 0 ? citationsArr[citationsArr.length - 1] : 0,
+    },
+    topSources,
+    topAuthors,
+  };
+
+  const prompt = withGroundingPolicy(`Answer the researcher's inquiry using only the supplied corpus summary, retrieved records, and analytical summaries.
 
 Researcher Query: "${query}"
 
 Recent Conversation:
 ${history.slice(-4).map((h) => `${h.role.toUpperCase()}: ${h.text}`).join("\n")}
 
-Corpus Grounding:
+Deterministic Corpus Summary:
+${JSON.stringify(corpusSummary, null, 2)}
+
+Retrieved Corpus Records (Top ${topContextDocs.length}):
 ${JSON.stringify(topContextDocs, null, 2)}
 
 Completed Analytical Modules:
 ${JSON.stringify(analysesSummary.slice(0, 8), null, 2)}
 
-Respond in English only. Cite only supplied records or metrics.`, "RAG answers must be grounded in supplied records/analysis summaries only.");
+Respond in the same language as the researcher's query. Cite only supplied records, DOIs, or metrics. If filteredDocumentsCount is 0 or required analytical modules are missing, state that explicitly rather than guessing.`, "RAG answers must be grounded in supplied records/analysis summaries only.");
 
   const result = await callAiText({ task: "rag_chat", prompt, responseFormat: "text", temperature: 0.2, ...parseOptions(options) });
   if (result.status === "available" && result.content) return available(result.content, result.provenance, result.warnings);
@@ -352,17 +619,125 @@ export async function generateResearchGapMatrix(
       recommendedTopThesisTopic: "unavailable",
     },
   };
-  const sampleKeywords = Array.from(new Set(corpusDocs.flatMap((d) => d.keywords || []))).slice(0, 30);
-  const sampleTitles = corpusDocs.slice(0, 10).map((d) => d.title);
-  const prompt = withGroundingPolicy(`Synthesize an AI-assisted research opportunity matrix from the supplied corpus vocabulary. Treat proposals as suggestions, not computed discoveries.
 
-Research Corpus: "${datasetName}" (${corpusDocs.length} publications)
-Key Core Keywords: ${sampleKeywords.join(", ") || "unavailable"}
-Thematic Clusters: ${(thematicClusters || []).join(", ") || "unavailable"}
-Sample Research Corpus Titles:
-${sampleTitles.join("\n") || "unavailable"}
+  if (corpusDocs.length === 0) {
+    const msg = "Cannot generate research gap matrix from an empty corpus.";
+    return unavailable(fallback, createUnavailableProvenance([], [msg]), [msg]);
+  }
 
-Return JSON with exactly two top-level keys: proposals and matrixSummary. Each proposals item must include id, title, subField, gapDescription, methodologicalApproach, noveltyScore (number 0-100), feasibilityScore (number 0-100), competitivenessDegree, quadrant, targetDegreeLevel, estimatedCompletionHorizon, keyFoundationalReferences (string array), suggestedPrimaryKeywords (string array), and expectedDeliverables (string array). Use one of these exact quadrant values: "High Novelty / High Feasibility (Gold Standard Grant)", "High Novelty / Low Feasibility (High-Risk Moonshot Thesis)", "Low Novelty / High Feasibility (Low-Hanging Fruit / Incremental)", or "Low Novelty / Low Feasibility (Deprioritized)". matrixSummary must include totalIdentifiedGaps, goldStandardCount, moonshotCount, incrementalCount, recommendedTopGrantProposal, and recommendedTopThesisTopic. Return only valid JSON; do not omit required fields.`, "Scores are heuristic suggestions only; do not invent references or factual evidence outside supplied context.");
+  // 1. Compute real keyword frequencies, recent/emerging keywords, and sparse co-occurrence pairs
+  const validYears = corpusDocs
+    .map(parseDocYear)
+    .filter((y): y is number => y !== null);
+  const maxYear = validYears.length > 0 ? Math.max(...validYears) : null;
+  const minYear = validYears.length > 0 ? Math.min(...validYears) : null;
+  const recentCutoff = maxYear !== null ? maxYear - 2 : null;
+
+  const kwCounts = new Map<string, { label: string; total: number; recent: number }>();
+  const docKwSets: Set<string>[] = [];
+
+  for (const doc of corpusDocs) {
+    const y = parseDocYear(doc);
+    const isRecent = recentCutoff !== null && y !== null && y >= recentCutoff;
+    const seenInDoc = new Set<string>();
+
+    for (const rawKw of doc.keywords || []) {
+      const cleaned = String(rawKw || "").trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seenInDoc.has(key)) continue;
+      seenInDoc.add(key);
+
+      const entry = kwCounts.get(key) || { label: cleaned, total: 0, recent: 0 };
+      entry.total += 1;
+      if (isRecent) entry.recent += 1;
+      kwCounts.set(key, entry);
+    }
+    docKwSets.push(seenInDoc);
+  }
+
+  const rankedCoreKw = [...kwCounts.entries()]
+    .sort((a, b) => b[1].total - a[1].total)
+    .slice(0, 25);
+
+  const coreKeywordsFormatted = rankedCoreKw.map(
+    ([, v]) => `${v.label} (${v.total})`
+  );
+
+  const coreKeySet = new Set(rankedCoreKw.slice(0, 12).map(([k]) => k));
+  const emergingKeywordsFormatted = [...kwCounts.entries()]
+    .filter(([k, v]) => v.recent >= 2 && !coreKeySet.has(k))
+    .sort((a, b) => b[1].recent / b[1].total - a[1].recent / a[1].total || b[1].recent - a[1].recent)
+    .slice(0, 15)
+    .map(([, v]) => `${v.label} (${v.recent}/${v.total} recent)`);
+
+  // Find top-keyword pairs with zero co-occurrence in the corpus (structural white-space hints)
+  const topForPairs = rankedCoreKw.slice(0, 15);
+  const sparsePairs: string[] = [];
+  for (let i = 0; i < topForPairs.length && sparsePairs.length < 10; i++) {
+    for (let j = i + 1; j < topForPairs.length && sparsePairs.length < 10; j++) {
+      const [kA, vA] = topForPairs[i];
+      const [kB, vB] = topForPairs[j];
+      let coOccur = 0;
+      for (const s of docKwSets) {
+        if (s.has(kA) && s.has(kB)) {
+          coOccur += 1;
+          if (coOccur > 0) break;
+        }
+      }
+      if (coOccur === 0) {
+        sparsePairs.push(`"${vA.label}" x "${vB.label}" (0 co-occurrences)`);
+      }
+    }
+  }
+
+  // 2. Select representative foundational (most-cited) and frontier (most-recent) references
+  const formatRef = (doc: BibliometricDocument): string => {
+    const firstAuthor = (doc.authors && doc.authors[0]) ? String(doc.authors[0]).trim() : "Unknown";
+    const year = parseDocYear(doc) ?? "n.d.";
+    const cites = Math.max(0, Number(doc.citations ?? (doc as any).TC ?? 0) || 0);
+    const title = (doc.title || "Untitled").trim();
+    const doiPart = doc.doi ? `, DOI: ${doc.doi}` : "";
+    return `${firstAuthor} (${year}). ${title} [Citations: ${cites}${doiPart}]`;
+  };
+
+  const docsWithMeta = corpusDocs.map((doc, idx) => ({
+    doc,
+    idx,
+    cites: Math.max(0, Number(doc.citations ?? (doc as any).TC ?? 0) || 0),
+    year: parseDocYear(doc) ?? 0,
+  }));
+
+  const foundationalDocs = [...docsWithMeta]
+    .sort((a, b) => b.cites - a.cites || b.year - a.year)
+    .slice(0, 10);
+  const foundationalIdx = new Set(foundationalDocs.map((d) => d.idx));
+
+  const frontierDocs = [...docsWithMeta]
+    .filter((d) => !foundationalIdx.has(d.idx) && d.year > 0)
+    .sort((a, b) => b.year - a.year || b.cites - a.cites)
+    .slice(0, 8);
+
+  const foundationalRefs = foundationalDocs.map((d) => formatRef(d.doc));
+  const frontierRefs = frontierDocs.map((d) => formatRef(d.doc));
+
+  const timespan = minYear !== null && maxYear !== null ? `${minYear}-${maxYear}` : "unavailable";
+
+  const prompt = withGroundingPolicy(`Synthesize an AI-assisted research opportunity matrix from the supplied corpus statistics, vocabulary, and representative references. Treat proposals and scores as heuristic suggestions, not computed discoveries.
+
+Research Corpus: "${datasetName}" (${corpusDocs.length} publications, timespan: ${timespan})
+Top Core Keywords (doc count): ${coreKeywordsFormatted.join(", ") || "unavailable"}
+Emerging Recent Keywords: ${emergingKeywordsFormatted.join(", ") || "unavailable"}
+Unconnected Top Keyword Pairs (0 co-occurrences): ${sparsePairs.join("; ") || "unavailable"}
+Thematic Clusters: ${(thematicClusters || []).slice(0, 20).join(", ") || "unavailable"}
+
+Foundational Corpus References (Most Cited):
+${foundationalRefs.join("\n") || "unavailable"}
+
+Recent Frontier References:
+${frontierRefs.join("\n") || "unavailable"}
+
+Return JSON with exactly two top-level keys: proposals and matrixSummary. Each proposals item must include id, title, subField, gapDescription, methodologicalApproach, noveltyScore (number 0-100), feasibilityScore (number 0-100), competitivenessDegree, quadrant, targetDegreeLevel, estimatedCompletionHorizon, keyFoundationalReferences (string array containing ONLY references selected from the Foundational or Recent Frontier lists above - never invent external citations), suggestedPrimaryKeywords (string array), and expectedDeliverables (string array). Use one of these exact quadrant values: "High Novelty / High Feasibility (Gold Standard Grant)", "High Novelty / Low Feasibility (High-Risk Moonshot Thesis)", "Low Novelty / High Feasibility (Low-Hanging Fruit / Incremental)", or "Low Novelty / Low Feasibility (Deprioritized)". matrixSummary must include totalIdentifiedGaps, goldStandardCount, moonshotCount, incrementalCount, recommendedTopGrantProposal, and recommendedTopThesisTopic. Return only valid JSON; do not omit required fields.`, "Scores are heuristic suggestions only; cite ONLY references explicitly provided in the prompt.");
 
   const result = await callAiJson<unknown>({ task: "research_gap_matrix", prompt, responseFormat: "json", temperature: 0.3, ...parseOptions(options) });
   const parsed = result.status === "available" ? validateResearchGapMatrix(result.content, datasetId, datasetName) : null;

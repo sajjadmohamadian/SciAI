@@ -851,13 +851,31 @@ export function assignDocumentTargetLabels(
   }
 
   if (targetType === "temporal_period") {
-    // Collect valid years (supporting both year and PY)
-    const years = docs.map((d) => {
-      const y = Number(d.year || (d as any).PY || 0);
-      return y > 1900 ? y : 2023;
+    // Collect valid years (supporting both year and PY) without fabricating a hardcoded year
+    const maxValidYear = new Date().getFullYear() + 1;
+    const rawYears = docs.map((d) => {
+      const val = Number(d.year ?? (d as any).PY);
+      return Number.isFinite(val) && val > 1900 && val <= maxValidYear ? Math.floor(val) : null;
     });
-    const minYear = Math.min(...years);
-    const maxYear = Math.max(...years);
+    const validYears = rawYears.filter((y): y is number => y !== null).sort((a, b) => a - b);
+    const missingYearCount = rawYears.length - validYears.length;
+
+    if (validYears.length === 0) {
+      return {
+        labels: docs.map(() => 0),
+        classNames: ["Year Unavailable"],
+        targetDescription: "No valid publication years found in corpus",
+      };
+    }
+
+    const fallbackYear = validYears[Math.floor(validYears.length / 2)];
+    const years = rawYears.map((y) => (y !== null ? y : fallbackYear));
+    const missingNote =
+      missingYearCount > 0
+        ? ` (${missingYearCount} missing-year doc(s) assigned median ${fallbackYear})`
+        : "";
+    const minYear = validYears[0];
+    const maxYear = validYears[validYears.length - 1];
 
     if (maxYear - minYear >= 2) {
       // Create 3 balanced quantile-based historical periods so skewed corpora don't collapse to 1 class
@@ -873,7 +891,7 @@ export function assignDocumentTargetLabels(
         return {
           labels,
           classNames: [p1Label, p2Label, p3Label],
-          targetDescription: `Balanced Quantile Publication Eras (${minYear} - ${maxYear})`,
+          targetDescription: `Balanced Quantile Publication Eras (${minYear} - ${maxYear})${missingNote}`,
         };
       }
 
@@ -885,17 +903,15 @@ export function assignDocumentTargetLabels(
       return {
         labels,
         classNames: [`Foundational (${minYear}-${splitYear})`, `Frontier (${splitYear + 1}-${maxYear})`],
-        targetDescription: `Balanced Temporal Split (${minYear} - ${maxYear})`,
+        targetDescription: `Balanced Temporal Split (${minYear} - ${maxYear})${missingNote}`,
       };
     } else {
-      // 2 periods by median
-      const sortedYears = [...years].sort((a, b) => a - b);
-      const medianYear = sortedYears[Math.floor(sortedYears.length / 2)] || 2023;
-      const labels = years.map((y) => (y <= medianYear ? 0 : 1));
+      // 2 periods by median of observed years
+      const labels = years.map((y) => (y <= fallbackYear ? 0 : 1));
       return {
         labels,
-        classNames: [`Emerging Period (<= ${medianYear})`, `Modern Period (> ${medianYear})`],
-        targetDescription: `Chronological Temporal Split around year ${medianYear}`,
+        classNames: [`Emerging Period (<= ${fallbackYear})`, `Modern Period (> ${fallbackYear})`],
+        targetDescription: `Chronological Temporal Split around year ${fallbackYear}${missingNote}`,
       };
     }
   }
@@ -903,8 +919,8 @@ export function assignDocumentTargetLabels(
   if (targetType === "impact_velocity") {
     const citations = docs.map((d) => Math.max(0, Number(d.citations ?? (d as any).TC ?? 0)));
     const sortedCitations = [...citations].sort((a, b) => a - b);
-    const p33 = sortedCitations[Math.floor(sortedCitations.length * 0.33)] || 10;
-    const p66 = sortedCitations[Math.floor(sortedCitations.length * 0.66)] || 40;
+    const p33 = sortedCitations[Math.floor(sortedCitations.length * 0.33)] ?? 0;
+    const p66 = sortedCitations[Math.floor(sortedCitations.length * 0.66)] ?? p33;
 
     const labels = citations.map((c) => (c < p33 ? 0 : c < p66 ? 1 : 2));
     return {
@@ -1203,23 +1219,26 @@ export function executeStatisticalTextClassification(
   classNames.forEach((cName, cIdx) => {
     const classFeatures: DistinctiveFeature[] = [];
 
-    // Identify docs in vs out of class
+    // Identify docs in vs out of class and precompute clean token sets once
     const inClassDocs = docs.filter((_, idx) => labels[idx] === cIdx);
     const outClassDocs = docs.filter((_, idx) => labels[idx] !== cIdx);
     const nIn = Math.max(1, inClassDocs.length);
     const nOut = Math.max(1, outClassDocs.length);
 
-    vocab.forEach((term, fIdx) => {
-      // Calculate empirical occurrence counts
-      const inCount = inClassDocs.filter((d) => {
-        const fullText = `${d.title || ""} ${(d.keywords || []).join(" ")} ${d.abstract || ""}`.toLowerCase();
-        return fullText.includes(term.replace("_", " "));
-      }).length;
+    const buildDocTokenSet = (d: BibliometricDocument): Set<string> => {
+      const fullText = `${d.title || ""} ${(d.keywords || []).join(" ")} ${d.abstract || ""}`;
+      return new Set(extractCleanTokens(fullText, true));
+    };
+    const inTokenSets = inClassDocs.map(buildDocTokenSet);
+    const outTokenSets = outClassDocs.map(buildDocTokenSet);
+    const inTitleTokenSets = inClassDocs.map(
+      (d) => new Set(extractCleanTokens(d.title || "", true))
+    );
 
-      const outCount = outClassDocs.filter((d) => {
-        const fullText = `${d.title || ""} ${(d.keywords || []).join(" ")} ${d.abstract || ""}`.toLowerCase();
-        return fullText.includes(term.replace("_", " "));
-      }).length;
+    vocab.forEach((term, fIdx) => {
+      // Calculate exact token/bigram empirical occurrence counts (no substring leakage)
+      const inCount = inTokenSets.reduce((acc, s) => acc + (s.has(term) ? 1 : 0), 0);
+      const outCount = outTokenSets.reduce((acc, s) => acc + (s.has(term) ? 1 : 0), 0);
 
       const inPct = (inCount / nIn) * 100;
       const outPct = (outCount / nOut) * 100;
@@ -1246,11 +1265,13 @@ export function executeStatisticalTextClassification(
       const nbLLR = nbProbs[cIdx] ? nbProbs[cIdx][fIdx] - nbOtherAvg : 0;
       const svmW = svmWeights[cIdx] ? svmWeights[cIdx][fIdx] || 0 : 0;
 
-      // Sample paper titles featuring this term
-      const sampleTitles = inClassDocs
-        .filter((d) => (d.title || "").toLowerCase().includes(term.replace("_", " ")))
-        .map((d) => d.title || "Untitled Document")
-        .slice(0, 2);
+      // Sample paper titles featuring this exact token/bigram
+      const sampleTitles: string[] = [];
+      for (let i = 0; i < inClassDocs.length && sampleTitles.length < 2; i++) {
+        if (inTitleTokenSets[i].has(term)) {
+          sampleTitles.push(inClassDocs[i].title || "Untitled Document");
+        }
+      }
 
       // Composite score combining all 4 classifiers and Odds Ratio
       const rawComposite =

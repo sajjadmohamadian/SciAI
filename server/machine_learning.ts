@@ -904,7 +904,7 @@ export function runEmpiricalGnnAnalysis(
   if (N < 3) {
     return {
       architecture: archUpper,
-      hyperparameters: { epochs, hiddenDim, learningRate, dropout, optimizer: "AdamW", activation: "LeakyReLU (negative slope=0.2)" },
+      hyperparameters: { epochs: 0, hiddenDim: Math.min(64, hiddenDim), learningRate: 0, dropout: 0, optimizer: "None (Deterministic 2-Hop Propagation)", activation: "Cosine + Softmax Attention" },
       trainingMetrics: { finalLoss: null, rocAuc: null, averagePrecision: null, meanReciprocalRank: null, convergenceEpoch: null },
       nodeEmbeddings: [],
       predictedLinks: [],
@@ -1207,7 +1207,7 @@ export function runEmpiricalGnnAnalysis(
       topologicalDistance: cand.sharedNeighbors.length > 0 ? 2 : 3,
       epistemicNovelty: nodeEmbeddings[cand.i].communityGNN !== nodeEmbeddings[cand.j].communityGNN ? "Cross-Cluster Convergence" : "Latent Neighborhood Closure",
       sharedLatentDim: cand.sharedNeighbors.length > 0 ? cand.sharedNeighbors.slice(0, 3) : ["Latent TF-IDF Manifold", "2-Hop Structural Context"],
-      mechanism: `${archUpper} + AdamW link head detected latent embedding & neighborhood compatibility (${(prob * 100).toFixed(1)}%) between "${srcName}" and "${tgtName}" despite zero direct co-occurrence in the corpus.`,
+      mechanism: `${archUpper} 2-hop propagation + logistic link scorer detected embedding & neighborhood compatibility (${(prob * 100).toFixed(1)}%) between "${srcName}" and "${tgtName}" despite zero direct co-occurrence in the corpus.`,
     };
   });
 
@@ -1269,7 +1269,7 @@ export function runEmpiricalGnnAnalysis(
 
   return {
     architecture: archUpper,
-    hyperparameters: { epochs, hiddenDim, learningRate, dropout, optimizer: "AdamW", activation: "LeakyReLU (negative slope=0.2)" },
+    hyperparameters: { epochs: 0, hiddenDim: Math.min(64, hiddenDim), learningRate: 0, dropout: 0, optimizer: "None (Deterministic 2-Hop Propagation)", activation: "Cosine + Softmax Attention" },
     trainingMetrics: {
       finalLoss,
       rocAuc,
@@ -1300,7 +1300,7 @@ export function runEmpiricalGnnAnalysis(
         }
         return rrSum / posScores.length;
       })().toFixed(3)),
-      convergenceEpoch,
+      convergenceEpoch: null,
     },
     nodeEmbeddings,
     predictedLinks,

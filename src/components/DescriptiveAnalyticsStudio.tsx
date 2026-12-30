@@ -514,7 +514,8 @@ export function DescriptiveAnalyticsStudio({
     > = {};
 
     documents.forEach((d: any) => {
-      const yr = Number(d.year || d.PY) || 2023;
+      const rawYr = Number(d.year ?? d.PY);
+      const yr = Number.isFinite(rawYr) && rawYr > 0 ? rawYr : null;
       const cits = Number(d.citations ?? d.TC ?? 0);
 
       const scopusFundingRaw = [
@@ -589,14 +590,14 @@ export function DescriptiveAnalyticsStudio({
         fu.length > 0 ||
         Boolean(fx);
 
-      if (!yearFundingMap[yr]) {
+      if (yr !== null && !yearFundingMap[yr]) {
         yearFundingMap[yr] = { year: yr, funded: 0, nonFunded: 0 };
       }
 
       if (hasFunding) {
         fundedDocs++;
         fundedCitations += cits;
-        yearFundingMap[yr].funded++;
+        if (yr !== null) yearFundingMap[yr].funded++;
 
         const allAgencies = Array.from(
           new Set([
@@ -623,7 +624,7 @@ export function DescriptiveAnalyticsStudio({
         });
       } else {
         unfundedCitations += cits;
-        yearFundingMap[yr].nonFunded++;
+        if (yr !== null) yearFundingMap[yr].nonFunded++;
       }
     });
 

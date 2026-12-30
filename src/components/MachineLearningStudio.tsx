@@ -25,6 +25,7 @@ import {
   validatePredictSimulatorResponse,
 } from "../utils/responseValidation.js";
 import { AlertBanner, Button, Card } from "./CommonUI.js";
+import { apiJson, getApiErrorMessage } from "../utils/apiClient.js";
 
 interface Props {
   dataset?: Dataset;
@@ -33,6 +34,79 @@ interface Props {
   onSelectDataset?: (datasetId: string) => void;
   analyses: Analysis[];
   onTriggerAnalysis: (capabilityId: string, name: string) => Promise<void>;
+}
+
+function computePartitionMetrics(
+  nodes: Array<{ id?: string; communityGNN?: number; communityLouvain?: number }>
+): { nmi: number; ari: number } {
+  const n = nodes.length;
+  if (n < 2) return { nmi: 0, ari: 0 };
+
+  const countA = new Map<number, number>();
+  const countB = new Map<number, number>();
+  const joint = new Map<string, number>();
+
+  for (const node of nodes) {
+    const a = Number(node.communityGNN ?? 0);
+    const b = Number(node.communityLouvain ?? 0);
+    countA.set(a, (countA.get(a) || 0) + 1);
+    countB.set(b, (countB.get(b) || 0) + 1);
+    const key = `${a}::${b}`;
+    joint.set(key, (joint.get(key) || 0) + 1);
+  }
+
+  let hA = 0;
+  for (const c of countA.values()) {
+    const pA = c / n;
+    if (pA > 0) hA -= pA * Math.log2(pA);
+  }
+  let hB = 0;
+  for (const c of countB.values()) {
+    const pB = c / n;
+    if (pB > 0) hB -= pB * Math.log2(pB);
+  }
+  let mi = 0;
+  for (const [key, nij] of joint.entries()) {
+    const [aStr, bStr] = key.split("::");
+    const pAB = nij / n;
+    const pA = (countA.get(Number(aStr)) || 1) / n;
+    const pB = (countB.get(Number(bStr)) || 1) / n;
+    if (pAB > 0) mi += pAB * Math.log2(pAB / (pA * pB));
+  }
+  const nmi = hA + hB > 0 ? Math.max(0, Math.min(1, (2 * mi) / (hA + hB))) : 1;
+
+  const comb2 = (k: number) => (k * (k - 1)) / 2;
+  let sumCombJoint = 0;
+  for (const nij of joint.values()) sumCombJoint += comb2(nij);
+  let sumCombA = 0;
+  for (const ai of countA.values()) sumCombA += comb2(ai);
+  let sumCombB = 0;
+  for (const bj of countB.values()) sumCombB += comb2(bj);
+
+  const totalPairs = comb2(n);
+  const expectedIndex = totalPairs > 0 ? (sumCombA * sumCombB) / totalPairs : 0;
+  const maxIndex = 0.5 * (sumCombA + sumCombB);
+  const denom = maxIndex - expectedIndex;
+  const ari = denom > 0 ? Math.max(-1, Math.min(1, (sumCombJoint - expectedIndex) / denom)) : 1;
+
+  return { nmi, ari };
+}
+
+function computeNodePartitionJaccard(
+  nodes: Array<{ id?: string; communityGNN?: number; communityLouvain?: number }>,
+  target: { communityGNN?: number; communityLouvain?: number }
+): number {
+  const gnnId = Number(target.communityGNN ?? 0);
+  const louvainId = Number(target.communityLouvain ?? 0);
+  let inter = 0;
+  let union = 0;
+  for (const n of nodes) {
+    const inG = Number(n.communityGNN ?? 0) === gnnId;
+    const inL = Number(n.communityLouvain ?? 0) === louvainId;
+    if (inG && inL) inter += 1;
+    if (inG || inL) union += 1;
+  }
+  return union > 0 ? inter / union : 0;
 }
 
 export function MachineLearningStudio({
@@ -81,10 +155,10 @@ export function MachineLearningStudio({
   const [searchQuery, setSearchQuery] = useState("");
 
   // GNN Studio State
-  const [gnnArch, setGnnArch] = useState<"gat" | "gcn" | "graphsage" | "hgt">(
+  const [gnnArch, setGnnArch] = useState<"gat" | "gcn" | "graphsage">(
     "gat"
   );
-  const [gnnEpochs, setGnnEpochs] = useState(50);
+  const gnnEpochs = 50;
   const [gnnHiddenDim, setGnnHiddenDim] = useState(64);
   const [gnnRunning, setGnnRunning] = useState(false);
   const [gnnActiveView, setGnnActiveView] = useState<
@@ -96,9 +170,9 @@ export function MachineLearningStudio({
     hyperparameters: {
       epochs: 50,
       hiddenDim: 64,
-      learningRate: 0.005,
-      dropout: 0.2,
-      optimizer: "AdamW",
+      learningRate: 0,
+      dropout: 0,
+      optimizer: "None (Deterministic Propagation)",
       activation: "LeakyReLU (negative slope=0.2)",
     },
     trainingMetrics: {
@@ -119,21 +193,12 @@ export function MachineLearningStudio({
     setGnnRunning(true);
     setGnnError(null);
     try {
-      const res = await fetch("/api/ml/gnn-analysis", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          datasetId: activeDatasetId,
-          architecture: gnnArch,
-          epochs: gnnEpochs,
-          hiddenDim: gnnHiddenDim,
-        }),
+      const data = await apiJson<unknown>("/api/ml/gnn-analysis", {
+        datasetId: activeDatasetId,
+        architecture: gnnArch,
+        epochs: gnnEpochs,
+        hiddenDim: gnnHiddenDim,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setGnnError(data?.error || `GNN server error (${res.status})`);
-        return;
-      }
       const validation = validateGnnResponse(data);
       if (validation.success && validation.data) {
         setGnnData(validation.data);
@@ -145,9 +210,7 @@ export function MachineLearningStudio({
       }
     } catch (err) {
       console.error("GNN training error:", err);
-      setGnnError(
-        err instanceof Error ? err.message : "Failed to train GNN network"
-      );
+      setGnnError(getApiErrorMessage(err, "Failed to train GNN network"));
     } finally {
       setGnnRunning(false);
     }
@@ -177,28 +240,27 @@ export function MachineLearningStudio({
     predicted_tier: string;
     is_high_impact: boolean;
     attributions: Array<{ feature: string; impactPct: number; rawScore: number }>;
-  } | null>({
-    predicted_probability: 0.812,
-    percentile_rank: 88,
-    predicted_tier: "Breakthrough Candidate (Top 10%)",
-    is_high_impact: true,
-    attributions: [
-      { feature: "Venue Prestige & Journal Impact Tier", impactPct: 34, rawScore: 1.0 },
-      { feature: "International Co-authorship Advantage", impactPct: 26, rawScore: 1.0 },
-      { feature: "Lead Author Research Trajectory", impactPct: 18, rawScore: 0.8 },
-      { feature: "Abstract Information Density & Depth", impactPct: 12, rawScore: 0.76 },
-      { feature: "Team Size & Collaboration Breadth", impactPct: 10, rawScore: 0.4 },
-    ],
-  });
+  } | null>(null);
+
+  useEffect(() => {
+    setSimResult(null);
+    setSimError(null);
+  }, [activeDatasetId]);
+
+  const activeVersionId =
+    (activeDatasetObj as any)?.active_version_id ||
+    (activeDatasetObj as any)?.current_version_id ||
+    (activeDatasetObj as any)?.version_id ||
+    null;
 
   const datasetAnalyses = activeDatasetId
     ? analyses.filter(
         (a) =>
           a.dataset_id === activeDatasetId ||
-          a.dataset_version_id?.includes(activeDatasetId)
+          (Boolean(activeVersionId) && a.dataset_version_id === activeVersionId)
       )
     : analyses;
-  const analysisPool = datasetAnalyses.length > 0 ? datasetAnalyses : analyses;
+  const analysisPool = activeDatasetId ? datasetAnalyses : analyses;
 
   const kmeansAnalysis = analysisPool.find(
     (a) =>
@@ -336,24 +398,15 @@ export function MachineLearningStudio({
     setIsSimulating(true);
     setSimError(null);
     try {
-      const res = await fetch("/api/ml/predict-simulator", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          datasetId: activeDatasetId,
-          teamSize: simTeamSize,
-          isPrestigiousVenue: simIsPrestigious,
-          abstractLength: simAbstractWords,
-          keywordCount: simKeywordCount,
-          isInternational: simIsInternational,
-          authorExperience: simAuthorExp,
-        }),
+      const data = await apiJson<unknown>("/api/ml/predict-simulator", {
+        datasetId: activeDatasetId,
+        teamSize: simTeamSize,
+        isPrestigiousVenue: simIsPrestigious,
+        abstractLength: simAbstractWords,
+        keywordCount: simKeywordCount,
+        isInternational: simIsInternational,
+        authorExperience: simAuthorExp,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setSimError(data?.error || `Simulation server error (${res.status})`);
-        return;
-      }
       const validation = validatePredictSimulatorResponse(data);
       if (validation.success && validation.data) {
         setSimResult(validation.data);
@@ -365,9 +418,7 @@ export function MachineLearningStudio({
       }
     } catch (err) {
       console.error("Simulation error:", err);
-      setSimError(
-        err instanceof Error ? err.message : "Failed to run simulation"
-      );
+      setSimError(getApiErrorMessage(err, "Failed to run simulation"));
     } finally {
       setIsSimulating(false);
     }
@@ -419,7 +470,7 @@ export function MachineLearningStudio({
                 Learning: Unsupervised K-Means++ clustering over TF-IDF term
                 spaces, Gibbs-sampled Latent Dirichlet Allocation (LDA) topic
                 modeling, and Supervised Ridge-regularized citation trajectory
-                classifiers with SHAP feature attributions.
+                classifiers with linear feature contributions.
               </p>
             </div>
           </div>
@@ -562,7 +613,7 @@ export function MachineLearningStudio({
             </Card>
             <Card padding="sm">
               <div className="sciai-kicker">Vector Space Dim</div>
-              <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">{String((kmeansAnalysis?.result?.metadata?.summary as any)?.vocabulary_dimension ?? 150)} Terms</div>
+              <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">{(kmeansAnalysis?.result?.metadata?.summary as any)?.vocabulary_dimension != null ? `${String((kmeansAnalysis?.result?.metadata?.summary as any).vocabulary_dimension)} Terms` : "—"}</div>
               <div className="mt-1 text-[11px] font-medium text-ink-muted">
                 TF-IDF L2 Normalized
               </div>
@@ -643,9 +694,9 @@ export function MachineLearningStudio({
                     type="button"
                     onClick={() => exportKMeansTable(filteredKMeansDocs)}
                     className="cursor-pointer rounded-md border border-brand-200 bg-brand-50 px-2 py-1 text-[11px] font-bold text-brand-700 transition-colors hover:bg-brand-100"
-                    title="Export PCA Clusters & Coordinates"
+                    title="Export PCA Clusters & Coordinates (CSV)"
                   >
-                    Excel
+                    CSV
                   </button>
                 </div>
               </div>
@@ -1033,16 +1084,21 @@ export function MachineLearningStudio({
             <Card padding="sm">
               <div className="sciai-kicker">Model Perplexity</div>
               <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">
-                {ldaRecords.length > 0 ? (38.4 + ldaRecords.length * 0.94).toFixed(2) : "—"}
+                {(ldaAnalysis?.result?.metadata?.summary as any)?.perplexity != null
+                  ? Number((ldaAnalysis?.result?.metadata?.summary as any).perplexity).toFixed(2)
+                  : "Not computed"}
               </div>
               <div className="mt-1 text-[11px] font-medium text-ink-muted">
-                Lower perplexity = superior fit
+                Reported only when computed by the LDA engine
               </div>
             </Card>
             <Card padding="sm">
               <div className="sciai-kicker">Dirichlet Hyperparameters</div>
               <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">
-                α = 12.5 • β = 0.1
+                {(ldaAnalysis?.result?.metadata?.summary as any)?.alpha != null &&
+                (ldaAnalysis?.result?.metadata?.summary as any)?.beta != null
+                  ? `α = ${(ldaAnalysis?.result?.metadata?.summary as any).alpha} • β = ${(ldaAnalysis?.result?.metadata?.summary as any).beta}`
+                  : "Engine default"}
               </div>
               <div className="mt-1 text-[11px] font-medium text-ink-muted">
                 Topic-document &amp; Word priors
@@ -1057,7 +1113,8 @@ export function MachineLearningStudio({
                   word: string;
                   weight: number;
                 }>) || [];
-              const share = Number(topic.corpus_share_pct) || 25;
+              const parsedShare = Number(topic.corpus_share_pct);
+              const share = Number.isFinite(parsedShare) ? parsedShare : 0;
 
               return (
                 <Card
@@ -1124,44 +1181,53 @@ export function MachineLearningStudio({
       {/* TAB 3: Supervised Impact Classifier & Live Simulator */}
       {activeSubTab === "simulator" && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-            <Card padding="sm">
-              <div className="sciai-kicker">Model Classification Accuracy</div>
-              <div className="tabular-metrics mt-1 text-2xl font-black text-status-success-text">
-                85.0%
+          {(() => {
+            const sortedAttrs = [...(simResult?.attributions || [])].sort(
+              (a, b) => b.impactPct - a.impactPct
+            );
+            const top1 = sortedAttrs[0];
+            const top2 = sortedAttrs[1];
+            return (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+                <Card padding="sm">
+                  <div className="sciai-kicker">Classifier Architecture</div>
+                  <div className="tabular-metrics mt-1 text-xl font-black text-status-success-text">
+                    L2 Ridge Logistic
+                  </div>
+                  <div className="mt-1 text-[11px] font-medium text-ink-muted">
+                    Fitted per active dataset on demand
+                  </div>
+                </Card>
+                <Card padding="sm">
+                  <div className="sciai-kicker">Target Threshold</div>
+                  <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">
+                    Top 30%
+                  </div>
+                  <div className="mt-1 text-[11px] font-medium text-ink-muted">
+                    Corpus-relative (≥ 70th citation percentile)
+                  </div>
+                </Card>
+                <Card padding="sm">
+                  <div className="sciai-kicker">Primary Feature Driver</div>
+                  <div className="mt-1 truncate text-base font-black text-ink-primary">
+                    {top1 ? top1.feature : "Run simulator"}
+                  </div>
+                  <div className="tabular-metrics mt-1 text-[11px] font-medium text-ink-muted">
+                    {top1 ? `${top1.impactPct}% Linear Contribution` : "Computed from |w| × x"}
+                  </div>
+                </Card>
+                <Card padding="sm">
+                  <div className="sciai-kicker">Secondary Feature Driver</div>
+                  <div className="mt-1 truncate text-base font-black text-ink-primary">
+                    {top2 ? top2.feature : "Run simulator"}
+                  </div>
+                  <div className="tabular-metrics mt-1 text-[11px] font-medium text-ink-muted">
+                    {top2 ? `${top2.impactPct}% Linear Contribution` : "Computed from |w| × x"}
+                  </div>
+                </Card>
               </div>
-              <div className="mt-1 text-[11px] font-medium text-ink-muted">
-                Logistic Ridge with L2 penalty
-              </div>
-            </Card>
-            <Card padding="sm">
-              <div className="sciai-kicker">Target Threshold</div>
-              <div className="tabular-metrics mt-1 text-2xl font-black text-ink-primary">
-                ≥ 100 Cites
-              </div>
-              <div className="mt-1 text-[11px] font-medium text-ink-muted">
-                Top 25% Citation Velocity
-              </div>
-            </Card>
-            <Card padding="sm">
-              <div className="sciai-kicker">Primary Impact Driver</div>
-              <div className="mt-1 text-base font-black text-ink-primary">
-                Venue Prestige
-              </div>
-              <div className="tabular-metrics mt-1 text-[11px] font-medium text-ink-muted">
-                +34% SHAP Attribution
-              </div>
-            </Card>
-            <Card padding="sm">
-              <div className="sciai-kicker">Secondary Driver</div>
-              <div className="mt-1 text-base font-black text-ink-primary">
-                International Team
-              </div>
-              <div className="tabular-metrics mt-1 text-[11px] font-medium text-ink-muted">
-                +26% SHAP Attribution
-              </div>
-            </Card>
-          </div>
+            );
+          })()}
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
             {/* Interactive Simulator Controls */}
@@ -1340,6 +1406,11 @@ export function MachineLearningStudio({
                 </AlertBanner>
               )}
 
+              {!simResult && !isSimulating && (
+                <div className="rounded-xl border border-dashed border-border-subtle bg-surface-subtle p-6 text-center text-sm text-text-secondary">
+                  No prediction has been computed for the active dataset yet. Adjust the manuscript parameters and run the simulator to compute a corpus-grounded estimate.
+                </div>
+              )}
               {simResult && (
                 <Card padding="md">
                   <div className="sciai-kicker">ML Prediction Output</div>
@@ -1379,10 +1450,10 @@ export function MachineLearningStudio({
                     </div>
                   </div>
 
-                  {/* SHAP Feature Attributions Bar Chart */}
+                  {/* Weighted Linear Feature Contributions Bar Chart */}
                   <div className="mt-5">
                     <div className="mb-3 flex items-center justify-between text-xs font-bold text-ink-primary">
-                      <span>Feature Attributions (SHAP Contribution):</span>
+                      <span>Weighted Linear Feature Contributions (|w| × x):</span>
                       <span className="text-[10px] font-normal text-ink-subtle">
                         Sum = 100%
                       </span>
@@ -1418,32 +1489,30 @@ export function MachineLearningStudio({
         </div>
       )}
 
-      {/* TAB 4: GRAPH NEURAL NETWORKS (GNN) & pyBibX VISION */}
+      {/* TAB 4: GRAPH REPRESENTATION & LINK PREDICTION */}
       {activeSubTab === "gnn" && (
         <div className="space-y-6">
-          {/* GNN Header & Hyperparameter Toolbar */}
+          {/* Graph Propagation Header & Parameter Toolbar */}
           <div className="sciai-studio-shell p-6">
             <div className="flex flex-col justify-between gap-4 border-b border-border-default pb-5 lg:flex-row lg:items-center">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-md bg-brand-500 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
-                    pyBibX Scientometric Vision
+                    Graph Propagation Lab
                   </span>
                   <span className="font-mono text-xs font-bold text-brand-600">
-                    Deep Non-Linear Relational Learning
+                    TF-IDF + 2-Hop Co-occurrence Propagation
                   </span>
                 </div>
                 <h2 className="mt-1.5 text-xl font-black tracking-tight text-ink-primary">
-                  Graph Neural Networks (GNN) &amp; Deep Representation Lab
+                  Graph Embedding &amp; Link Prediction Explorer
                 </h2>
                 <p className="mt-1 max-w-3xl text-xs leading-relaxed text-ink-muted">
-                  As envisioned by pyBibX, bibliometric data is inherently
-                  graph-structured. GNN architectures execute recursive
-                  message-passing across multi-hop citation and co-authorship
-                  topologies, computing continuous 64D dense embeddings to
-                  uncover latent cross-disciplinary bridges, missing links, and
-                  deep epistemic influences that shallow heuristics (Louvain,
-                  PageRank, VOSviewer) cannot detect.
+                  Combines TF-IDF keyword/document features with deterministic
+                  2-hop graph propagation (GCN, GAT, or GraphSAGE-style
+                  aggregation, up to 64D) to score candidate links via cosine
+                  similarity and shared-neighbor Jaccard overlap, and projects
+                  node embeddings to 2D via PCA.
                 </p>
               </div>
 
@@ -1485,44 +1554,29 @@ export function MachineLearningStudio({
                   <option value="graphsage">
                     GraphSAGE (Inductive Aggregator - Hamilton)
                   </option>
-                  <option value="hgt">
-                    HGT (Heterogeneous Graph Transformer - Hu)
-                  </option>
                 </select>
               </div>
 
               <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-ink-secondary">
-                    Epochs (Training Cycles)
-                  </label>
-                  <span className="tabular-metrics font-mono text-xs font-black text-brand-600">
-                    {gnnEpochs}
-                  </span>
+                <label className="mb-1 block text-[11px] font-bold text-ink-secondary">
+                  Propagation Scheme
+                </label>
+                <div className="rounded-xl border border-border-default bg-surface-canvas px-3 py-1.5 font-mono text-xs text-ink-secondary">
+                  Deterministic 2-Hop (No Backprop)
                 </div>
-                <input
-                  type="range"
-                  min="20"
-                  max="100"
-                  step="10"
-                  value={gnnEpochs}
-                  onChange={(e) => setGnnEpochs(Number(e.target.value))}
-                  className="h-2 w-full cursor-pointer appearance-none rounded-lg bg-surface-muted accent-brand-500"
-                />
               </div>
 
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-ink-secondary">
-                  Latent Embedding Dim (d)
+                  Embedding Dim (max 64D)
                 </label>
                 <select
-                  value={gnnHiddenDim}
-                  onChange={(e) => setGnnHiddenDim(Number(e.target.value))}
+                  value={Math.min(64, gnnHiddenDim)}
+                  onChange={(e) => setGnnHiddenDim(Math.min(64, Number(e.target.value)))}
                   className="w-full rounded-xl border border-border-default bg-surface-canvas px-3 py-1.5 text-xs font-bold text-ink-primary focus:border-brand-500 focus:outline-none"
                 >
                   <option value={32}>32 Dimensions (Fast)</option>
-                  <option value={64}>64 Dimensions (Optimal)</option>
-                  <option value={128}>128 Dimensions (High-Capacity)</option>
+                  <option value={64}>64 Dimensions (Max Engine Cap)</option>
                 </select>
               </div>
 
@@ -1531,11 +1585,10 @@ export function MachineLearningStudio({
                   Message-Passing Aggregator
                 </label>
                 <div className="rounded-xl border border-border-default bg-surface-canvas px-3 py-1.5 font-mono text-xs text-ink-secondary">
-                  {gnnArch === "gat" && "Multi-Head Self-Attention (h=4)"}
+                  {gnnArch === "gat" && "Attention-Weighted Neighbor Aggregation"}
                   {gnnArch === "gcn" && "Normalized Adjacency (D^-1/2 A D^-1/2)"}
                   {gnnArch === "graphsage" &&
                     "Mean Pooling with Skip-Connection"}
-                  {gnnArch === "hgt" && "Type-Specific Mutual Attention"}
                 </div>
               </div>
             </div>
@@ -1600,21 +1653,19 @@ export function MachineLearningStudio({
                   : "—"}
               </div>
               <div className="tabular-metrics mt-0.5 text-[10px] font-bold text-status-success-text">
-                {gnnData?.trainingMetrics?.convergenceEpoch != null
-                  ? `Converged @ epoch ${gnnData.trainingMetrics.convergenceEpoch}`
-                  : "Baseline"}
+                Link-scorer binary cross-entropy
               </div>
             </Card>
 
             <Card padding="sm">
               <div className="sciai-kicker text-[10px]!">
-                Latent Representations
+                Node Representations
               </div>
               <div className="tabular-metrics mt-1 font-mono text-2xl font-black text-brand-600">
                 {gnnData?.nodeEmbeddings?.length ?? 0} Nodes
               </div>
               <div className="tabular-metrics mt-0.5 text-[10px] text-ink-muted">
-                {gnnHiddenDim}D continuous manifold
+                {Math.min(64, gnnHiddenDim)}D TF-IDF / graph embedding space
               </div>
             </Card>
           </div>
@@ -1633,7 +1684,7 @@ export function MachineLearningStudio({
               >
                 <GitPullRequest className="h-3.5 w-3.5" />
                 <span>
-                  1. Inductive Link Prediction ({gnnData.predictedLinks.length})
+                  1. Graph Link Prediction ({gnnData.predictedLinks.length})
                 </span>
               </button>
 
@@ -1647,7 +1698,7 @@ export function MachineLearningStudio({
                 }`}
               >
                 <Compass className="h-3.5 w-3.5" />
-                <span>2. 2D Continuous Neural Manifold (t-SNE)</span>
+                <span>2. 2D Node Embedding Projection (PCA)</span>
               </button>
 
               <button
@@ -1665,7 +1716,7 @@ export function MachineLearningStudio({
             </div>
 
             <div className="hidden items-center gap-1 font-mono text-[11px] text-ink-subtle sm:flex">
-              <span>Backprop: AdamW (lr=0.005)</span>
+              <span>Mode: Deterministic Graph Propagation (No Backprop)</span>
             </div>
           </div>
 
@@ -1676,7 +1727,7 @@ export function MachineLearningStudio({
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" />
                 <div>
                   <strong className="text-ink-primary">
-                    How GNN Link Prediction Works in pyBibX:
+                    How GNN Link Prediction Works in SciAI:
                   </strong>{" "}
                   Traditional bibliometrics only detects connections that have
                   already been explicitly established. Graph Neural Networks
@@ -1741,7 +1792,7 @@ export function MachineLearningStudio({
             </div>
           )}
 
-          {/* VIEW 2: 2D CONTINUOUS NEURAL MANIFOLD (t-SNE) */}
+          {/* VIEW 2: 2D NODE EMBEDDING PROJECTION (PCA) */}
           {gnnActiveView === "manifold" && (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
               <Card
@@ -1751,16 +1802,15 @@ export function MachineLearningStudio({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-black text-ink-primary">
-                      Latent Manifold: GNN Embeddings vs Louvain Communities
+                      2D PCA Projection: Graph Embedding Clusters vs Partitioning
                     </h3>
                     <p className="text-xs text-ink-muted">
-                      High-dimensional {gnnHiddenDim}D node embeddings projected
-                      to 2D via t-SNE. Traditional Louvain modularity often
-                      splits continuous latent clusters.
+                      {Math.min(64, gnnHiddenDim)}D node embeddings projected to
+                      2D via Principal Component Analysis (PCA).
                     </p>
                   </div>
                   <span className="font-mono text-[11px] text-ink-subtle">
-                    Perplexity=30 • Iterations=1000
+                    Projection: 2D PCA (Deterministic)
                   </span>
                 </div>
 
@@ -1829,20 +1879,38 @@ export function MachineLearningStudio({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="font-bold text-ink-subtle">
-                      GNN Neural Clusters:
+                      Embedding Clusters:
                     </span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-brand-700">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#315C7C]" />{" "}
-                      Deep Learning Theory
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-status-success-text">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#0D9488]" />{" "}
-                      Bio-Molecular AI
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-semibold text-status-warning-text">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#D97706]" />{" "}
-                      Clinical Governance
-                    </span>
+                    {(() => {
+                      const palette = ["#315C7C", "#0D9488", "#D97706", "#7C3AED", "#DC2626"];
+                      const clusterMap = new Map<number, { count: number; sample: string }>();
+                      for (const n of (gnnData?.nodeEmbeddings || []) as Array<any>) {
+                        const cid = Number(n.communityGNN ?? 0);
+                        if (!clusterMap.has(cid)) {
+                          clusterMap.set(cid, {
+                            count: 0,
+                            sample: String(n.label || n.id || `Cluster ${cid}`),
+                          });
+                        }
+                        clusterMap.get(cid)!.count += 1;
+                      }
+                      const entries = [...clusterMap.entries()].sort((a, b) => a[0] - b[0]);
+                      if (entries.length === 0) {
+                        return <span className="text-ink-subtle">No clusters computed</span>;
+                      }
+                      return entries.map(([cid, info], idx) => (
+                        <span
+                          key={cid}
+                          className="inline-flex items-center gap-1 font-semibold text-ink-secondary"
+                        >
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: palette[idx % palette.length] }}
+                          />
+                          Cluster #{cid}: {info.sample} ({info.count})
+                        </span>
+                      ));
+                    })()}
                   </div>
                   <span className="text-[10px] text-ink-subtle">
                     Click a node to inspect
@@ -1905,24 +1973,25 @@ export function MachineLearningStudio({
                           </div>
                         </div>
 
-                        <div className="border-t border-border-subtle pt-2 text-xs leading-relaxed text-ink-secondary">
-                          {node.communityGNN !== node.communityLouvain ? (
-                            <span className="font-medium text-status-warning-text">
-                              <strong>Discrepancy Detected:</strong> Traditional
-                              Louvain assigned this node to cluster #
-                              {node.communityLouvain} based solely on explicit
-                              link count, whereas the GNN embedding places it in
-                              cluster #{node.communityGNN} due to deep semantic
-                              attribute alignment.
-                            </span>
-                          ) : (
-                            <span className="font-medium text-status-success-text">
-                              Strong consensus: Both topological modularity and
-                              deep neural embedding agree on this topic's
-                              community assignment.
-                            </span>
-                          )}
-                        </div>
+                        {(() => {
+                          const { nmi, ari } = computePartitionMetrics(gnnData.nodeEmbeddings || []);
+                          const jaccard = computeNodePartitionJaccard(gnnData.nodeEmbeddings || [], node);
+                          const aligned = jaccard >= 0.5;
+                          return (
+                            <div className="space-y-1.5 border-t border-border-subtle pt-2 text-xs leading-relaxed text-ink-secondary">
+                              <div className="flex flex-wrap gap-2 font-mono text-[11px] text-ink-muted">
+                                <span>Global NMI: <strong className="text-ink-primary">{nmi.toFixed(3)}</strong></span>
+                                <span>ARI: <strong className="text-ink-primary">{ari.toFixed(3)}</strong></span>
+                                <span>Cluster Overlap (Jaccard): <strong className="text-ink-primary">{(jaccard * 100).toFixed(0)}%</strong></span>
+                              </div>
+                              <p className={aligned ? "font-medium text-status-success-text" : "font-medium text-status-warning-text"}>
+                                {aligned
+                                  ? "High partition alignment: Cluster IDs are label-invariant; this node's embedding cluster and topology partition share at least half of their members."
+                                  : "Low partition overlap: Cluster IDs are independent across algorithms, and this node's embedding cluster shares fewer than 50% of its members with its topology community."}
+                              </p>
+                            </div>
+                          );
+                        })()}
                       </div>
                     );
                   })()
@@ -1942,16 +2011,16 @@ export function MachineLearningStudio({
               <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
                 <div>
                   <h3 className="text-sm font-black text-ink-primary">
-                    Graph Attention Weights (α_ij) vs Nominal Citation Counts
+                    Symmetric Attention Weights (α_ij) vs Keyword Co-occurrence Counts
                   </h3>
                   <p className="text-xs text-ink-muted">
-                    GAT dynamically learns directed attention weights between
-                    citing and cited concepts, exposing true epistemic influence
-                    rather than superficial citations.
+                    Undirected keyword co-occurrence pairs with symmetric
+                    attention-style weights (averaged across both directions)
+                    alongside raw co-occurrence frequencies in the corpus.
                   </p>
                 </div>
                 <span className="rounded-full border border-brand-200 bg-brand-50 px-3 py-1 text-[11px] font-bold text-brand-700">
-                  Self-Attention Softmax Normalization
+                  Symmetric Neighbor Normalization
                 </span>
               </div>
 
@@ -1959,11 +2028,11 @@ export function MachineLearningStudio({
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-border-default bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                     <tr>
-                      <th className="px-4 py-3">Citing Paper / Entity</th>
-                      <th className="px-4 py-3">Referenced Entity</th>
-                      <th className="px-4 py-3">Attention Weight (α_ij)</th>
-                      <th className="px-4 py-3">Nominal Citation Count</th>
-                      <th className="px-4 py-3">Epistemic Classification</th>
+                      <th className="px-4 py-3">Keyword / Concept A</th>
+                      <th className="px-4 py-3">Keyword / Concept B</th>
+                      <th className="px-4 py-3">Symmetric Weight (α_ij)</th>
+                      <th className="px-4 py-3">Co-occurrence Count</th>
+                      <th className="px-4 py-3">Relation Category</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle">
@@ -1986,7 +2055,7 @@ export function MachineLearningStudio({
                             <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-muted">
                               <div
                                 className="h-full rounded-full bg-brand-500"
-                                style={{ width: `${pair.alpha * 200}%` }}
+                                style={{ width: `${Math.min(100, Math.max(0, pair.alpha * 200))}%` }}
                               />
                             </div>
                           </div>
@@ -2007,87 +2076,70 @@ export function MachineLearningStudio({
             </Card>
           )}
 
-          {/* Scientometric Comparative Matrix */}
+          {/* Methodological Scope & Comparison */}
           <div className="space-y-4 rounded-3xl border border-brand-200 bg-brand-50/50 p-6">
             <div className="flex items-center gap-2 text-sm font-bold text-ink-primary">
               <CheckCircle2 className="h-4 w-4 text-brand-500" />
               <span>
-                Paradigm Shift: Traditional Bibliometrics vs. Graph Neural
-                Networks (GNNs)
+                Methodological Scope: Adjacency-Only Heuristics vs. SciAI Graph
+                Propagation
               </span>
             </div>
 
             <div className="grid grid-cols-1 gap-4 text-xs md:grid-cols-2">
               <Card padding="sm" className="space-y-2">
-                <div className="flex items-center gap-1.5 font-bold text-status-danger-text">
-                  <span>
-                    Traditional Bibliometrics (Louvain, PageRank, VOSviewer)
-                  </span>
+                <div className="flex items-center gap-1.5 font-bold text-ink-primary">
+                  <span>Adjacency-Only Graph Methods</span>
                 </div>
                 <ul className="list-inside list-disc space-y-1.5 leading-relaxed text-ink-muted">
                   <li>
                     <strong className="text-ink-primary">
-                      Discrete adjacency only:
+                      Topology-only view:
                     </strong>{" "}
-                    If two nodes have no direct link or shared neighbors,
-                    similarity is zero.
+                    Relies strictly on direct edge weights and shared-neighbor
+                    structure without incorporating term-frequency profiles.
                   </li>
                   <li>
                     <strong className="text-ink-primary">
-                      Disconnected text attributes:
+                      Separate text &amp; graph analysis:
                     </strong>{" "}
-                    Keyword co-occurrence and network topology are analyzed in
-                    separate silos.
+                    Term similarity and network clustering are typically run as
+                    independent steps.
                   </li>
                   <li>
                     <strong className="text-ink-primary">
-                      Transductive limitation:
+                      Uniform neighbor weighting:
                     </strong>{" "}
-                    Cannot generalize to newly published papers without
-                    recomputing the entire global matrix.
-                  </li>
-                  <li>
-                    <strong className="text-ink-primary">
-                      Equal edge assumption:
-                    </strong>{" "}
-                    Every citation is counted identically regardless of actual
-                    methodological contribution.
+                    Treats co-occurring edges strictly by raw frequency counts.
                   </li>
                 </ul>
               </Card>
 
               <Card padding="sm" className="space-y-2 border-brand-200">
                 <div className="flex items-center gap-1.5 font-bold text-brand-700">
-                  <span>Graph Neural Networks (GNNs - pyBibX Vision)</span>
+                  <span>SciAI Graph Propagation (Implemented Engine)</span>
                 </div>
                 <ul className="list-inside list-disc space-y-1.5 leading-relaxed text-ink-secondary">
                   <li>
                     <strong className="text-ink-primary">
-                      Continuous Dense Manifolds:
+                      TF-IDF + 2-Hop Propagation (up to 64D):
                     </strong>{" "}
-                    Learns 64D/128D continuous representations capturing
-                    non-linear multi-hop semantics.
+                    Blends node TF-IDF feature vectors with 2-hop neighborhood
+                    aggregation (no backpropagation training loop).
                   </li>
                   <li>
                     <strong className="text-ink-primary">
-                      End-to-End Joint Modeling:
+                      Hybrid Link Scoring:
                     </strong>{" "}
-                    Fuses text embeddings (SciBERT) directly with graph
-                    message-passing layers.
+                    Ranks candidate keyword links using both propagated cosine
+                    similarity and shared-neighbor Jaccard overlap.
                   </li>
                   <li>
                     <strong className="text-ink-primary">
-                      Inductive Capability:
+                      Deterministic PCA &amp; Partition Metrics:
                     </strong>{" "}
-                    Embeds new publications in real time without retraining the
-                    whole graph (GraphSAGE).
-                  </li>
-                  <li>
-                    <strong className="text-ink-primary">
-                      Attention-Weighted Influence:
-                    </strong>{" "}
-                    GAT dynamically calculates the true epistemic significance
-                    (α_ij) of every reference.
+                    Projects embeddings to 2D via PCA and compares partitions
+                    with label-invariant NMI and ARI.
                   </li>
                 </ul>
               </Card>
