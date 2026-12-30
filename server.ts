@@ -449,12 +449,22 @@ const isPublicUploadOriginAllowed = (req: express.Request) => {
   return parsePublicUploadOrigins().includes(normalizedOrigin);
 };
 
+const PUBLIC_UPLOAD_MAX_BUCKETS = 10000;
 const consumePublicUploadRateLimit = (req: express.Request) => {
   const now = Date.now();
+  if (publicUploadRateBuckets.size > 1000) {
+    for (const [k, b] of publicUploadRateBuckets) {
+      if (b.resetAt <= now) publicUploadRateBuckets.delete(k);
+    }
+  }
   const key = getRequestIp(req);
   const bucket = publicUploadRateBuckets.get(key);
 
   if (!bucket || bucket.resetAt <= now) {
+    if (!publicUploadRateBuckets.has(key) && publicUploadRateBuckets.size >= PUBLIC_UPLOAD_MAX_BUCKETS) {
+      const oldestKey = publicUploadRateBuckets.keys().next().value;
+      if (oldestKey !== undefined) publicUploadRateBuckets.delete(oldestKey);
+    }
     publicUploadRateBuckets.set(key, { count: 1, resetAt: now + PUBLIC_UPLOAD_RATE_WINDOW_MS });
     return true;
   }
@@ -1475,12 +1485,7 @@ function runCapabilityComputation(
     }
 
     default: {
-      const records = engine.yearDistribution();
-      return {
-        records,
-        scalarEntries: [["records_processed", records.length]],
-        metadata: { capability: capabilityId },
-      };
+      throw new Error(`Unsupported capability_id: '${capabilityId}'`);
     }
   }
 }
@@ -1961,9 +1966,13 @@ const rateLimitHeavyCompute: express.RequestHandler = (req, res, next) => {
   for (const [k, b] of computeRateBuckets) if (b.resetAt <= now) computeRateBuckets.delete(k);
   const key = getRequestIp(req);
   const bucket = computeRateBuckets.get(key) || { count: 0, resetAt: now + COMPUTE_RATE_WINDOW_MS };
-  if (bucket.count >= COMPUTE_MAX_REQUESTS || (!computeRateBuckets.has(key) && computeRateBuckets.size >= 10000)) {
+  if (bucket.count >= COMPUTE_MAX_REQUESTS) {
     res.setHeader("Retry-After", "300");
     return res.status(429).json({ error: "Too many AI/ML compute requests. Please wait before retrying." });
+  }
+  if (!computeRateBuckets.has(key) && computeRateBuckets.size >= 10000) {
+    const oldestKey = computeRateBuckets.keys().next().value;
+    if (oldestKey !== undefined) computeRateBuckets.delete(oldestKey);
   }
   bucket.count += 1;
   computeRateBuckets.set(key, bucket);
@@ -1976,13 +1985,14 @@ app.post(["/api/frontier/enrich-citations", "/frontier/enrich-citations"], requi
     const { dataset_id, dataset_version_id, minSleepYears = 3, maxPapers = 250 } = req.body || {};
 
     let docs: typeof initialSeeds[string] = [];
+    let targetVersionId: string | null = null;
     if (dataset_version_id && versionDocuments.has(dataset_version_id)) {
+      targetVersionId = dataset_version_id;
       docs = versionDocuments.get(dataset_version_id) || docs;
     } else if (dataset_id && datasets.has(dataset_id)) {
-      const ver = Array.from(datasetVersions.values())
-        .filter((v) => v.dataset_id === dataset_id)
-        .sort((a, b) => (b.version_number || 0) - (a.version_number || 0))[0];
+      const ver = getLatestDatasetVersion(dataset_id);
       if (ver && versionDocuments.has(ver.id)) {
+        targetVersionId = ver.id;
         docs = versionDocuments.get(ver.id) || docs;
       }
     }
@@ -2077,6 +2087,11 @@ app.post(["/api/frontier/enrich-citations", "/frontier/enrich-citations"], requi
           enrichedCount++;
         }
       }
+    }
+
+    if (enrichedCount > 0 && targetVersionId) {
+      versionDocuments.set(targetVersionId, docs);
+      upsertVersionDocuments(targetVersionId, docs);
     }
 
     res.json({
@@ -2883,8 +2898,11 @@ app.get(["/api/projects/:project_id/dashboard", "/projects/:project_id/dashboard
   );
 
   let totalDocs = 0;
-  for (const docs of versionDocuments.values()) {
-    totalDocs += docs.length;
+  for (const ds of projectDatasets) {
+    const latestVer = getLatestDatasetVersion(ds.id);
+    if (latestVer) {
+      totalDocs += (versionDocuments.get(latestVer.id) || []).length;
+    }
   }
 
   res.json({
@@ -3746,7 +3764,9 @@ app.get(["/api/datasets/:dataset_id/export", "/datasets/:dataset_id/export"], re
   if (format === "csv") {
     const headers = ["id", "title", "authors", "year", "source", "citations", "doi", "country", "database_source", "keywords"];
     const escapeCsv = (val: unknown) => {
-      const str = String(val ?? "").replace(/"/g, '""');
+      const raw = String(val ?? "");
+      const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      const str = safe.replace(/"/g, '""');
       return `"${str}"`;
     };
 
@@ -4009,19 +4029,78 @@ function buildPowerBIDataModel(targetDatasetId?: string, versionId?: string, req
   });
 
   const sortedKeywords = Array.from(kwMap.entries()).sort((a, b) => b[1] - a[1]).slice(0, 35);
-  const dimThematics = sortedKeywords.map(([kw, freq], idx) => {
-    // Callon quadrant approximation based on rank and centrality
-    let quadrantCode = "Q1 - Motor Theme (High Centrality, High Density)";
-    if (idx % 4 === 1) quadrantCode = "Q2 - Niche Theme (Low Centrality, High Density)";
-    else if (idx % 4 === 2) quadrantCode = "Q3 - Emerging / Declining Theme (Low Centrality, Low Density)";
-    else if (idx % 4 === 3) quadrantCode = "Q4 - Basic Transversal Theme (High Centrality, Low Density)";
+  const topKwFreq = new Map<string, number>(sortedKeywords);
+  const coocMap = new Map<string, Map<string, number>>();
+  docs.forEach((d) => {
+    const present = Array.from(
+      new Set(
+        (d.keywords || [])
+          .map((kw) => kw.trim().toLowerCase())
+          .filter((clean) => topKwFreq.has(clean))
+      )
+    );
+    for (let i = 0; i < present.length; i++) {
+      for (let j = i + 1; j < present.length; j++) {
+        const a = present[i];
+        const b = present[j];
+        if (!coocMap.has(a)) coocMap.set(a, new Map());
+        if (!coocMap.has(b)) coocMap.set(b, new Map());
+        coocMap.get(a)!.set(b, (coocMap.get(a)!.get(b) || 0) + 1);
+        coocMap.get(b)!.set(a, (coocMap.get(b)!.get(a) || 0) + 1);
+      }
+    }
+  });
+
+  const rawMetrics = sortedKeywords.map(([kw, freq]) => {
+    const neighbors = coocMap.get(kw);
+    let sumEq = 0;
+    let deg = 0;
+    if (neighbors) {
+      neighbors.forEach((cij, otherKw) => {
+        const otherFreq = topKwFreq.get(otherKw) || 1;
+        sumEq += (cij * cij) / Math.max(1, freq * otherFreq);
+        deg += 1;
+      });
+    }
+    return {
+      kw,
+      freq,
+      rawCentrality: sumEq,
+      rawDensity: deg > 0 ? sumEq / deg : 0,
+    };
+  });
+
+  const maxCentrality = Math.max(...rawMetrics.map((m) => m.rawCentrality), 0);
+  const maxDensity = Math.max(...rawMetrics.map((m) => m.rawDensity), 0);
+  const normalizedMetrics = rawMetrics.map((m) => ({
+    ...m,
+    centrality: maxCentrality > 0 ? m.rawCentrality / maxCentrality : 0,
+    density: maxDensity > 0 ? m.rawDensity / maxDensity : 0,
+  }));
+
+  const calcMedian = (vals: number[]) => {
+    if (vals.length === 0) return 0;
+    const s = [...vals].sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  };
+  const medCentrality = calcMedian(normalizedMetrics.map((m) => m.centrality));
+  const medDensity = calcMedian(normalizedMetrics.map((m) => m.density));
+
+  const dimThematics = normalizedMetrics.map((m) => {
+    const highC = m.centrality >= medCentrality;
+    const highD = m.density >= medDensity;
+    let quadrantCode = "Q3 - Emerging / Declining Theme (Low Centrality, Low Density)";
+    if (highC && highD) quadrantCode = "Q1 - Motor Theme (High Centrality, High Density)";
+    else if (!highC && highD) quadrantCode = "Q2 - Niche Theme (Low Centrality, High Density)";
+    else if (highC && !highD) quadrantCode = "Q4 - Basic Transversal Theme (High Centrality, Low Density)";
 
     return {
-      Keyword: kw.toUpperCase(),
-      Frequency: freq,
+      Keyword: m.kw.toUpperCase(),
+      Frequency: m.freq,
       CallonQuadrant: quadrantCode,
-      CentralityScore: Number((0.95 - idx * 0.02).toFixed(3)),
-      DensityScore: Number((0.88 - (idx % 6) * 0.05).toFixed(3)),
+      CentralityScore: Number(m.centrality.toFixed(3)),
+      DensityScore: Number(m.density.toFixed(3)),
     };
   });
 
@@ -4550,8 +4629,8 @@ app.post(["/api/analyses/run", "/api/analysis/run", "/analyses/run", "/analysis/
       },
     };
 
-    // Executed results remain available only in the running server; do not save new runs to SQLite.
     analyses.set(newAnalysisId, newAnalysis);
+    persistAnalysisTransaction(newAnalysis);
 
     res.json(newAnalysis);
   } catch (err: unknown) {
@@ -4559,7 +4638,8 @@ app.post(["/api/analyses/run", "/api/analysis/run", "/analyses/run", "/analysis/
     if (
       msg.includes("Invalid author_counting_mode") ||
       msg.includes("Invalid citation_window_mode") ||
-      msg.includes("Invalid observation_year")
+      msg.includes("Invalid observation_year") ||
+      msg.includes("Unsupported capability_id")
     ) {
       return res.status(400).json({ error: msg });
     }
@@ -4645,7 +4725,8 @@ app.post(["/api/analyses", "/api/analysis", "/analyses", "/analysis"], requireAp
     if (
       msg.includes("Invalid author_counting_mode") ||
       msg.includes("Invalid citation_window_mode") ||
-      msg.includes("Invalid observation_year")
+      msg.includes("Invalid observation_year") ||
+      msg.includes("Unsupported capability_id")
     ) {
       return res.status(400).json({ error: msg });
     }
@@ -4738,7 +4819,7 @@ app.post("/api/ai/research-gaps", requireApiToken, async (req, res) => {
     if (dataset_id && datasets.has(dataset_id)) {
       targetName = datasets.get(dataset_id)!.name;
       if (resolvedClusters.length === 0 || resolvedKeywords.length === 0) {
-        const ver = Array.from(datasetVersions.values()).find((v) => v.dataset_id === dataset_id);
+        const ver = getLatestDatasetVersion(dataset_id);
         const docs = ver && versionDocuments.has(ver.id) ? versionDocuments.get(ver.id) || [] : [];
         if (docs.length > 0) {
           const kwCounts = new Map<string, number>();
@@ -4803,7 +4884,7 @@ app.post("/api/ai/citation-context", requireApiToken, async (req, res) => {
     let targetDocs: BibliometricDocument[] = [];
 
     if (dataset_id) {
-      const ver = Array.from(datasetVersions.values()).find((v) => v.dataset_id === dataset_id);
+      const ver = getLatestDatasetVersion(dataset_id);
       if (ver && versionDocuments.has(ver.id)) {
         targetDocs = versionDocuments.get(ver.id) || [];
       }
@@ -4835,7 +4916,7 @@ app.post("/api/ai/rag-chat", requireApiToken, async (req, res) => {
 
     let corpusDocs: BibliometricDocument[] = [];
     if (dataset_id) {
-      const ver = Array.from(datasetVersions.values()).find((v) => v.dataset_id === dataset_id);
+      const ver = getLatestDatasetVersion(dataset_id);
       if (ver && versionDocuments.has(ver.id)) {
         corpusDocs = versionDocuments.get(ver.id) || [];
       }
@@ -4920,7 +5001,7 @@ app.post(["/api/historical/histcite", "/historical/histcite"], requireApiToken, 
     if (dataset_id) {
       const targetDs = datasets.get(dataset_id);
       if (targetDs) datasetName = targetDs.name || datasetName;
-      const ver = Array.from(datasetVersions.values()).find((v) => v.dataset_id === dataset_id);
+      const ver = getLatestDatasetVersion(dataset_id);
       if (ver && versionDocuments.has(ver.id)) {
         targetDocs = versionDocuments.get(ver.id) || [];
       }
@@ -4953,7 +5034,7 @@ app.post(["/api/historical/rpys", "/historical/rpys"], requireApiToken, (req, re
     if (dataset_id) {
       const targetDs = datasets.get(dataset_id);
       if (targetDs) datasetName = targetDs.name || datasetName;
-      const ver = Array.from(datasetVersions.values()).find((v) => v.dataset_id === dataset_id);
+      const ver = getLatestDatasetVersion(dataset_id);
       if (ver && versionDocuments.has(ver.id)) {
         targetDocs = versionDocuments.get(ver.id) || [];
       }
@@ -4985,7 +5066,7 @@ app.post(["/api/collaboration/geo", "/collaboration/geo"], requireApiToken, (req
     if (dataset_id) {
       const targetDs = datasets.get(dataset_id);
       if (targetDs) datasetName = targetDs.name || datasetName;
-      const ver = Array.from(datasetVersions.values()).find((v) => v.dataset_id === dataset_id);
+      const ver = getLatestDatasetVersion(dataset_id);
       if (ver && versionDocuments.has(ver.id)) {
         targetDocs = versionDocuments.get(ver.id) || [];
       }
@@ -5017,7 +5098,7 @@ app.post(["/api/collaboration/geopolitical-flow", "/collaboration/geopolitical-f
     if (dataset_id) {
       const targetDs = datasets.get(dataset_id);
       if (targetDs) datasetName = targetDs.name || datasetName;
-      const ver = Array.from(datasetVersions.values()).find((v) => v.dataset_id === dataset_id);
+      const ver = getLatestDatasetVersion(dataset_id);
       if (ver && versionDocuments.has(ver.id)) {
         targetDocs = versionDocuments.get(ver.id) || [];
       }
@@ -5049,7 +5130,7 @@ app.post("/api/ai/research-gap-matrix", requireApiToken, async (req, res) => {
     if (dataset_id) {
       const targetDs = datasets.get(dataset_id);
       if (targetDs) targetName = targetDs.name || targetName;
-      const ver = Array.from(datasetVersions.values()).find((v) => v.dataset_id === dataset_id);
+      const ver = getLatestDatasetVersion(dataset_id);
       if (ver && versionDocuments.has(ver.id)) {
         targetDocs = versionDocuments.get(ver.id) || [];
       }
@@ -5082,7 +5163,7 @@ app.post("/api/ai/corpus-discrepancy", requireApiToken, async (req, res) => {
     if (dataset_id) {
       const targetDs = datasets.get(dataset_id);
       if (targetDs) targetName = targetDs.name || targetName;
-      const ver = Array.from(datasetVersions.values()).find((v) => v.dataset_id === dataset_id);
+      const ver = getLatestDatasetVersion(dataset_id);
       if (ver && versionDocuments.has(ver.id)) {
         targetDocs = versionDocuments.get(ver.id) || [];
       }
@@ -5350,7 +5431,7 @@ app.post("/api/openalex/import", requireApiToken, (req, res) => {
 });
 
 // ORCID Public API v3.0 Researcher Profile Preview & Corpus Import
-app.all("/api/orcid/profile/:orcid", async (req, res) => {
+app.get("/api/orcid/profile/:orcid", async (req, res) => {
   try {
     const normalized = normalizeOrcidId(req.params.orcid);
     if (!isValidOrcidId(normalized)) {

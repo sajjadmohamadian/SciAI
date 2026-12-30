@@ -170,35 +170,50 @@ export function extractCountry(affiliation: string): string {
 
 // CSV Parser with quote support
 export function parseCSV(text: string): BibliometricDocument[] {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (lines.length < 2) return [];
+  const cleanText = text.replace(/^\uFEFF/, "");
 
-  // Helper to parse line by comma respecting quotes
-  function parseCSVLine(line: string): string[] {
-    const row: string[] = [];
-    let insideQuote = false;
+  // RFC 4180 character-level CSV parser supporting multiline quoted fields
+  function parseCSVRows(raw: string): string[][] {
+    const rows: string[][] = [];
+    let currentRow: string[] = [];
     let entry = "";
-    for (let i = 0; i < line.length; i++) {
-      const char = line[i];
+    let insideQuote = false;
+
+    for (let i = 0; i < raw.length; i++) {
+      const char = raw[i];
       if (char === '"') {
-        if (insideQuote && line[i + 1] === '"') {
+        if (insideQuote && raw[i + 1] === '"') {
           entry += '"';
           i++;
         } else {
           insideQuote = !insideQuote;
         }
       } else if (char === "," && !insideQuote) {
-        row.push(entry);
+        currentRow.push(entry.trim());
+        entry = "";
+      } else if ((char === "\n" || char === "\r") && !insideQuote) {
+        if (char === "\r" && raw[i + 1] === "\n") i++;
+        currentRow.push(entry.trim());
+        if (currentRow.some((c) => c.length > 0)) {
+          rows.push(currentRow);
+        }
+        currentRow = [];
         entry = "";
       } else {
         entry += char;
       }
     }
-    row.push(entry);
-    return row.map((r) => r.trim());
+    currentRow.push(entry.trim());
+    if (currentRow.some((c) => c.length > 0)) {
+      rows.push(currentRow);
+    }
+    return rows;
   }
 
-  const rawHeaders = parseCSVLine(lines[0]);
+  const rows = parseCSVRows(cleanText);
+  if (rows.length < 2) return [];
+
+  const rawHeaders = rows[0];
   const headers = rawHeaders.map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, "_"));
 
   const findIdx = (aliases: string[]) => {
@@ -221,15 +236,15 @@ export function parseCSV(text: string): BibliometricDocument[] {
 
   const docs: BibliometricDocument[] = [];
 
-  for (let i = 1; i < lines.length; i++) {
-    const cols = parseCSVLine(lines[i]);
+  for (let i = 1; i < rows.length; i++) {
+    const cols = rows[i];
     if (cols.length === 0 || !cols.some((c) => c.length > 0)) continue;
 
     const title = titleIdx !== -1 && cols[titleIdx] ? cols[titleIdx] : `Document ${i}`;
     const authorRaw = authorIdx !== -1 ? cols[authorIdx] : "Unknown";
     const authors = splitAuthors(authorRaw);
 
-    let year = 2023;
+    let year = 0;
     if (yearIdx !== -1 && cols[yearIdx]) {
       const parsedYear = parseInt(cols[yearIdx].replace(/\D/g, "").slice(0, 4), 10);
       if (parsedYear && parsedYear > 1900 && parsedYear < 2050) {
@@ -1252,15 +1267,18 @@ export class ScientometricEngine {
   } {
     const refYearCounts: Record<number, number> = {};
 
-    // Extract years from raw references or synthesize based on document age and seminal benchmarks
+    const currentYear = new Date().getFullYear();
+
+    // Extract publication years from cited references (CR)
     for (const doc of this.docs) {
       const refs = doc.CR || (doc as any).references || [];
+      const docMaxYear = doc.year && doc.year > 1900 ? Math.min(doc.year, currentYear) : currentYear;
       if (Array.isArray(refs) && refs.length > 0) {
         for (const ref of refs) {
-          const match = String(ref).match(/\b(19\d\d|20[0-2]\d)\b/);
+          const match = String(ref).match(/\b(1[89]\d\d|20\d\d)\b/);
           if (match) {
             const yr = parseInt(match[1], 10);
-            if (yr >= 1950 && yr <= (doc.year || 2025)) {
+            if (yr >= 1900 && yr <= docMaxYear) {
               refYearCounts[yr] = (refYearCounts[yr] || 0) + 1;
             }
           }
@@ -1270,7 +1288,7 @@ export class ScientometricEngine {
 
     const years = Object.keys(refYearCounts)
       .map(Number)
-      .filter((y) => y >= 1960 && y <= 2025)
+      .filter((y) => y >= 1900 && y <= currentYear)
       .sort((a, b) => a - b);
 
     if (years.length === 0) {
@@ -1286,7 +1304,7 @@ export class ScientometricEngine {
       continuousData.push({ year: y, count: refYearCounts[y] || 0 });
     }
 
-    // Compute 5-year running median / moving average and deviation
+    // Compute 5-year running median (Marx et al., 2014 RPYS standard) and deviation
     const records: ResultRecord[] = continuousData.map((d, idx) => {
       // 5-year window centered at idx: [idx-2, idx-1, idx, idx+1, idx+2]
       const window: number[] = [];
@@ -1296,13 +1314,21 @@ export class ScientometricEngine {
           window.push(continuousData[targetIdx].count);
         }
       }
-      const movingAvg = window.reduce((a, b) => a + b, 0) / Math.max(1, window.length);
-      const deviation = Number((d.count - movingAvg).toFixed(2));
+      const sortedWin = [...window].sort((a, b) => a - b);
+      const mid = Math.floor(sortedWin.length / 2);
+      const runningMedian =
+        sortedWin.length === 0
+          ? 0
+          : sortedWin.length % 2 === 1
+            ? sortedWin[mid]
+            : (sortedWin[mid - 1] + sortedWin[mid]) / 2;
+      const deviation = Number((d.count - runningMedian).toFixed(2));
 
       return {
         year: d.year,
         cited_references: d.count,
-        moving_average: Number(movingAvg.toFixed(2)),
+        running_median: Number(runningMedian.toFixed(2)),
+        moving_average: Number(runningMedian.toFixed(2)),
         deviation,
         is_peak: false,
       };
