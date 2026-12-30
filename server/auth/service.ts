@@ -43,9 +43,9 @@ function normalizeEmail(email: string): string {
   if (!EMAIL_RE.test(normalized) || normalized.length > 320) throw new Error("A valid email address is required");
   return normalized;
 }
-function boundedPassword(password: unknown): password is string { return typeof password === "string" && password.length >= 8 && password.length <= 256; }
+function boundedPassword(password: unknown): password is string { return typeof password === "string" && password.length >= 12 && password.length <= 256; }
 function requirePassword(password: string): void {
-  if (!boundedPassword(password)) throw new Error("Password must be between 8 and 256 characters");
+  if (!boundedPassword(password)) throw new Error("Password must be between 12 and 256 characters");
 }
 function derive(password: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (error, key) => error ? reject(error) : resolve(key)));
@@ -290,8 +290,9 @@ export function deleteUser(userId: string, actorId?: string): boolean {
     revokeCredentials(db, userId, now());
     db.prepare("DELETE FROM auth_reset_tokens WHERE user_id = ?").run(userId);
     db.prepare("DELETE FROM auth_sessions WHERE user_id = ?").run(userId);
-    const res = db.prepare("DELETE FROM auth_users WHERE id = ?").run(userId);
-    audit(db, "user_deleted", userId, true, { email: row.email }, actorId);
+    const timestamp = now();
+    const res = db.prepare("UPDATE auth_users SET status = 'disabled', updated_at = ? WHERE id = ? AND status != 'disabled'").run(timestamp, userId);
+    audit(db, "user_deleted", userId, true, { email: row.email, soft_deleted: true }, actorId);
     return Number(res.changes || 0) > 0;
   });
 }
@@ -410,7 +411,7 @@ export async function authenticateWithOrcid(rawOrcid: string): Promise<{ user: A
 
     const id = randomUUID();
     const syntheticEmail = `${orcid.toLowerCase()}@orcid.sciai.local`;
-    const role: AuthRole = db.prepare("SELECT 1 FROM auth_users LIMIT 1").get() ? "user" : "admin";
+    const role: AuthRole = "user";
 
     db.prepare(
       "INSERT INTO auth_users (id,email,password_hash,role,status,created_at,updated_at,last_login_at,must_change_password,orcid,display_name) VALUES (?,?,?,?,?,?,?,?,0,?,?)"

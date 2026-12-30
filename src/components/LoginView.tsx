@@ -73,217 +73,219 @@ export function LoginView() {
   };
 
   return (
-    <main className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-surface-dark px-4 py-8">
-      {/* Subtle ambient glow behind brand mark */}
-      <div className="pointer-events-none absolute top-1/5 h-64 w-64 -translate-y-1/2 rounded-full bg-brand-500/15 blur-3xl" />
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-surface-dark px-4 py-8">
+      <div className="pointer-events-none absolute top-1/3 left-1/2 h-72 w-72 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand-500/15 blur-3xl" />
 
-      {/* Frameless Brand Header positioned higher */}
-      <div className="relative z-10 mb-12 -mt-8 flex flex-col items-center text-center">
-        <img
-          src={sciaiLogoDark}
-          alt="SciAI Research Intelligence"
-          className="h-24 w-auto object-contain drop-shadow-sm"
-        />
-      </div>
+      <div className="relative z-10 flex w-full max-w-[340px] flex-col items-center">
+        <div className="mb-6 flex w-full justify-center">
+          <img
+            src={sciaiLogoDark}
+            alt="SciAI Research Intelligence"
+            className="mx-auto block w-[270px] max-w-full h-auto object-contain"
+          />
+        </div>
 
-      {/* Compact Login Card */}
-      <form
-        onSubmit={submit}
-        className="relative z-10 w-full max-w-sm rounded-2xl border border-white/10 bg-surface-canvas p-6 shadow-elevated"
-      >
-        {(error || sessionError) && (
-          <div className="mb-3.5">
-            <AlertBanner tone="danger">{error || sessionError}</AlertBanner>
-          </div>
-        )}
+        <form
+          onSubmit={submit}
+          className="w-full rounded-xl border border-white/10 bg-surface-canvas p-5 shadow-elevated"
+        >
+          {(error || sessionError) && (
+            <div className="mb-3">
+              <AlertBanner tone="danger">{error || sessionError}</AlertBanner>
+            </div>
+          )}
 
-        {notice && (
-          <div className="mb-3.5">
-            <AlertBanner tone="success">{notice}</AlertBanner>
-          </div>
-        )}
+          {notice && (
+            <div className="mb-3">
+              <AlertBanner tone="success">{notice}</AlertBanner>
+            </div>
+          )}
 
-        <div className="space-y-3.5">
-          {mode === "login" ? (
-            orcidMode ? (
-              <div className="space-y-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                    <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-[9px] font-black text-white">
-                      iD
+          <div className="space-y-3">
+            {mode === "login" ? (
+              orcidMode ? (
+                <div className="space-y-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-[9px] font-black text-white">
+                        iD
+                      </span>
+                      ORCID Researcher Sign-In
                     </span>
-                    ORCID Researcher Sign-In
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOrcidMode(false);
-                      setError("");
-                    }}
-                    className="cursor-pointer text-[11px] font-semibold text-ink-muted hover:text-ink-primary"
-                  >
-                    Use Email
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrcidMode(false);
+                        setError("");
+                      }}
+                      className="cursor-pointer text-[11px] font-semibold text-ink-muted hover:text-ink-primary"
+                    >
+                      Use Email
+                    </button>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-ink-primary">
+                      16-Digit ORCID iD
+                    </label>
+                    <input
+                      type="text"
+                      value={orcidId}
+                      onChange={(e) => setOrcidId(e.target.value)}
+                      required
+                      autoFocus
+                      placeholder="0000-0002-1825-0097 or orcid.org/..."
+                      className="h-9 w-full rounded-lg border border-border-default bg-surface-canvas px-3 font-mono text-xs text-ink-primary outline-none transition-colors focus:border-emerald-500"
+                    />
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-ink-muted">
+                    Connects your ORCID iD to your SciAI profile and enables one-click{" "}
+                    <strong className="text-ink-secondary">Sync My ORCID Corpus</strong>.
+                  </p>
                 </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold text-ink-primary">
-                    16-Digit ORCID iD
-                  </label>
-                  <input
-                    type="text"
-                    value={orcidId}
-                    onChange={(e) => setOrcidId(e.target.value)}
-                    required
-                    autoFocus
-                    placeholder="0000-0002-1825-0097 or orcid.org/..."
-                    className="w-full rounded-xl border border-border-default bg-surface-canvas px-3 py-2 font-mono text-xs text-ink-primary outline-none transition-colors focus:border-emerald-500"
-                  />
-                </div>
-                <p className="text-[11px] leading-relaxed text-ink-muted">
-                  Connects your ORCID iD to your SciAI profile and enables one-click{" "}
-                  <strong className="text-ink-secondary">Sync My ORCID Corpus</strong>.
-                </p>
-              </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-ink-primary">
+                      Email
+                    </label>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                      autoComplete="email"
+                      placeholder="researcher@institution.edu"
+                      className="h-9 w-full rounded-lg border border-border-default bg-surface-canvas px-3 text-sm text-ink-primary outline-none transition-colors focus:border-brand-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-ink-primary">
+                      Password
+                    </label>
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      autoComplete="current-password"
+                      placeholder="••••••••••••"
+                      className="h-9 w-full rounded-lg border border-border-default bg-surface-canvas px-3 text-sm text-ink-primary outline-none transition-colors focus:border-brand-500"
+                    />
+                  </div>
+                </>
+              )
             ) : (
               <>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-ink-primary">Email</label>
+                  <label className="mb-1 block text-xs font-semibold text-ink-primary">
+                    Reset token
+                  </label>
                   <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    type="text"
+                    value={resetToken}
+                    onChange={(e) => setResetToken(e.target.value)}
                     required
-                    autoComplete="email"
-                    placeholder="researcher@institution.edu"
-                    className="w-full rounded-xl border border-border-default bg-surface-canvas px-3 py-2 text-sm text-ink-primary outline-none transition-colors focus:border-brand-500"
+                    placeholder="Paste one-time reset token"
+                    className="h-9 w-full rounded-lg border border-border-default bg-surface-canvas px-3 font-mono text-xs text-ink-primary outline-none transition-colors focus:border-brand-500"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-ink-primary">Password</label>
+                  <label className="mb-1 block text-xs font-semibold text-ink-primary">
+                    New password
+                  </label>
                   <input
                     type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
                     required
-                    autoComplete="current-password"
-                    placeholder="••••••••••••"
-                    className="w-full rounded-xl border border-border-default bg-surface-canvas px-3 py-2 text-sm text-ink-primary outline-none transition-colors focus:border-brand-500"
+                    minLength={8}
+                    autoComplete="new-password"
+                    placeholder="Minimum 8 characters"
+                    className="h-9 w-full rounded-lg border border-border-default bg-surface-canvas px-3 text-sm text-ink-primary outline-none transition-colors focus:border-brand-500"
                   />
                 </div>
               </>
-            )
-          ) : (
-            <>
-              <div>
-                <label className="mb-1 block text-xs font-bold text-ink-primary">Reset token</label>
-                <input
-                  type="text"
-                  value={resetToken}
-                  onChange={(e) => setResetToken(e.target.value)}
-                  required
-                  placeholder="Paste one-time reset token"
-                  className="w-full rounded-xl border border-border-default bg-surface-canvas px-3 py-2 font-mono text-xs text-ink-primary outline-none transition-colors focus:border-brand-500"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-bold text-ink-primary">New password</label>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  placeholder="Minimum 8 characters"
-                  className="w-full rounded-xl border border-border-default bg-surface-canvas px-3 py-2 text-sm text-ink-primary outline-none transition-colors focus:border-brand-500"
-                />
-              </div>
-            </>
-          )}
-
-          <button
-            type="submit"
-            disabled={busy}
-            className={`mt-1 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-bold text-white shadow-xs transition-all disabled:opacity-50 ${
-              mode === "login" && orcidMode
-                ? "bg-emerald-600 hover:bg-emerald-700"
-                : "bg-brand-500 hover:bg-brand-600"
-            }`}
-          >
-            {mode === "login" && orcidMode ? (
-              <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-white text-[9px] font-black text-emerald-700">
-                iD
-              </span>
-            ) : (
-              <LogIn className="h-4 w-4" />
             )}
-            {busy
-              ? "Please wait..."
-              : mode === "login" && orcidMode
-                ? "Continue with ORCID"
-                : mode === "login"
-                  ? "Sign in"
-                  : "Update password"}
-          </button>
-        </div>
-
-        {mode === "login" && !orcidMode && oauthEnabled && (
-          <div className="mt-4 space-y-3">
-            <div className="relative flex items-center justify-center">
-              <div className="w-full border-t border-border-subtle" />
-              <span className="bg-surface-canvas px-2.5 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
-                or
-              </span>
-            </div>
 
             <button
-              type="button"
-              onClick={() => {
-                if (oauthEnabled) {
-                  window.location.href = "/api/auth/orcid/authorize";
-                  return;
-                }
-                setOrcidMode(true);
-                setError("");
-              }}
-              className="flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs font-bold text-emerald-700 transition-all hover:bg-emerald-500/20 dark:text-emerald-300"
+              type="submit"
+              disabled={busy}
+              className={`mt-1 flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold text-white transition-colors disabled:opacity-50 ${
+                mode === "login" && orcidMode
+                  ? "bg-emerald-600 hover:bg-emerald-700"
+                  : "bg-brand-500 hover:bg-brand-600"
+              }`}
             >
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-black text-white">
-                iD
-              </span>
-              <span>Continue with ORCID</span>
+              {mode === "login" && orcidMode ? (
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-white text-[9px] font-black text-emerald-700">
+                  iD
+                </span>
+              ) : (
+                <LogIn className="h-4 w-4" />
+              )}
+              {busy
+                ? "Please wait..."
+                : mode === "login" && orcidMode
+                  ? "Continue with ORCID"
+                  : mode === "login"
+                    ? "Sign in"
+                    : "Update password"}
             </button>
           </div>
-        )}
 
-        <div className="mt-4 flex items-center justify-center border-t border-border-subtle pt-3 text-xs">
-          {mode === "login" ? (
-            <button
-              type="button"
-              onClick={() => {
-                setMode("reset");
-                setOrcidMode(false);
-                setError(null);
-              }}
-              className="cursor-pointer font-semibold text-ink-secondary hover:text-ink-primary"
-            >
-              Use a password reset token
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setMode("login");
-                setError(null);
-              }}
-              className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-ink-secondary hover:text-ink-primary"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to sign in
-            </button>
+          {mode === "login" && !orcidMode && oauthEnabled && (
+            <div className="mt-3.5 space-y-2.5">
+              <div className="relative flex items-center justify-center">
+                <div className="w-full border-t border-border-subtle" />
+                <span className="bg-surface-canvas px-2.5 text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                  or
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  window.location.href = "/api/auth/orcid/authorize";
+                }}
+                className="flex h-9 w-full cursor-pointer items-center justify-center gap-2.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-4 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-500/20"
+              >
+                <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-black text-white">
+                  iD
+                </span>
+                <span>Continue with ORCID</span>
+              </button>
+            </div>
           )}
-        </div>
-      </form>
+
+          <div className="mt-4 flex items-center justify-center border-t border-border-subtle pt-3 text-xs">
+            {mode === "login" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("reset");
+                  setOrcidMode(false);
+                  setError(null);
+                }}
+                className="cursor-pointer font-medium text-ink-muted transition-colors hover:text-ink-primary"
+              >
+                Use a password reset token
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setError(null);
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-ink-muted transition-colors hover:text-ink-primary"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to sign in
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
     </main>
   );
 }

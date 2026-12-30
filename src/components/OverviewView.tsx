@@ -226,15 +226,24 @@ export function OverviewView({
       activeDocCount > 0 ? Number((totalCitations / activeDocCount).toFixed(1)) : 0;
 
     return { totalCitations, avgPerDoc };
-  }, [citationAnalysis, activeDocCount]);
+  }, [citationAnalysis, activeDocCount, activeDatasetDocuments]);
 
   const authorStats = useMemo(() => {
-    const uniqueAuthors = authorAnalysis?.result?.records?.length
-      ? authorAnalysis.result.records.length
-      : Math.round(activeDocCount * 2.8);
-    const collabRatio = (uniqueAuthors / Math.max(1, activeDocCount)).toFixed(2);
+    let uniqueAuthors = authorAnalysis?.result?.records?.length || 0;
+    if (!uniqueAuthors && activeDatasetDocuments.length > 0) {
+      const seen = new Set<string>();
+      for (const d of activeDatasetDocuments) {
+        const list = Array.isArray(d.authors) ? d.authors : Array.isArray((d as any).AU) ? (d as any).AU : [];
+        for (const a of list) {
+          const norm = String(a || "").trim().toLowerCase();
+          if (norm) seen.add(norm);
+        }
+      }
+      uniqueAuthors = seen.size;
+    }
+    const collabRatio = activeDocCount > 0 ? (uniqueAuthors / activeDocCount).toFixed(2) : "0.00";
     return { uniqueAuthors, collabRatio };
-  }, [authorAnalysis, activeDocCount]);
+  }, [authorAnalysis, activeDocCount, activeDatasetDocuments]);
 
   const handleGenerateAiBrief = async () => {
     setIsAiGenerating(true);

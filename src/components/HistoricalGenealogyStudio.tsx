@@ -904,6 +904,7 @@ export function HistoricalGenealogyStudio({
                     a.href = url;
                     a.download = `HistCite_${histData.dataset_id}.json`;
                     a.click();
+                    URL.revokeObjectURL(url);
                   }}
                   icon={<Download className="h-3 w-3" />}
                 >

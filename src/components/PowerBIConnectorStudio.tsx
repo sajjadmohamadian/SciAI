@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Dataset, Analysis } from "../types.js";
 import { PowerBIDataSources } from "./PowerBIDataSources.js";
 import { PowerBICombinedEvidence } from "./PowerBICombinedEvidence.js";
@@ -85,7 +85,7 @@ export function PowerBIConnectorStudio({
   const originUrl =
     typeof window !== "undefined"
       ? window.location.origin
-      : "http://localhost:3000";
+      : "";
   const selectedVersionId =
     powerBiData?.feedMetadata?.dataset_id === currentDatasetId
       ? powerBiData.feedMetadata.dataset_version_id
@@ -95,9 +95,11 @@ export function PowerBIConnectorStudio({
     : "";
   const liveFeedUrl = `${originUrl}/api/powerbi/feed/${encodeURIComponent(currentDatasetId)}${selectedVersionId ? `?version_id=${encodeURIComponent(selectedVersionId)}` : ""}`;
 
+  const feedRequestSeqRef = useRef(0);
   const fetchLiveModel = async () => {
     const requestedDatasetId = currentDatasetId;
     const requestedVersionId = selectedVersionId;
+    const reqSeq = ++feedRequestSeqRef.current;
     const vQuery = requestedVersionId ? `?version_id=${encodeURIComponent(requestedVersionId)}` : "";
     setLoadingModel(true);
     try {
@@ -105,15 +107,15 @@ export function PowerBIConnectorStudio({
         `/api/powerbi/feed/${encodeURIComponent(requestedDatasetId)}${vQuery}`
       );
       const data = res.ok ? await res.json() : null;
-      if (currentDatasetIdRef.current === requestedDatasetId)
+      if (reqSeq === feedRequestSeqRef.current && currentDatasetIdRef.current === requestedDatasetId)
         setPowerBiData(data);
     } catch (err) {
-      if (currentDatasetIdRef.current === requestedDatasetId) {
+      if (reqSeq === feedRequestSeqRef.current && currentDatasetIdRef.current === requestedDatasetId) {
         setPowerBiData(null);
         console.error("Failed to fetch Power BI feed:", err);
       }
     } finally {
-      if (currentDatasetIdRef.current === requestedDatasetId)
+      if (reqSeq === feedRequestSeqRef.current && currentDatasetIdRef.current === requestedDatasetId)
         setLoadingModel(false);
     }
   };

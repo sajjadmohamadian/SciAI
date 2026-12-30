@@ -63,6 +63,21 @@ export function AiIntelligenceView({ datasets = [], selectedDatasetId: externalD
   const [activeTool, setActiveTool] = useState<AIToolTab>("rag_chat");
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>(externalDsId || (datasets.length > 0 ? datasets[0].id : ""));
   React.useEffect(() => { if (externalDsId && externalDsId !== selectedDatasetId) setSelectedDatasetId(externalDsId); }, [externalDsId]);
+  React.useEffect(() => {
+    setGapsResult(null);
+    setGapsError(null);
+    setGapsIsPartial(false);
+    setGapMatrixData(null);
+    setGapMatrixError(null);
+    setDiscrepancyData(null);
+    setDiscrepancyError(null);
+    setManuscriptContent("");
+    setManuscriptError(null);
+    setCitationData(null);
+    setCitationError(null);
+    setLastAiProvenance(null);
+    setLastAiWarnings([]);
+  }, [selectedDatasetId]);
 
   // 1. RAG Chat state
   const [prompt, setPrompt] = useState("");
@@ -169,6 +184,7 @@ You can ask me questions such as:
         body: JSON.stringify({
           dataset_id: selectedDatasetId,
           dataset_name: currentDataset?.name || "Active Dataset",
+          ...getAiRequestOptions(),
         }),
       });
       const data = await res.json();
@@ -334,6 +350,7 @@ You can ask me questions such as:
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           section: sec,
+          dataset_id: selectedDatasetId || undefined,
           dataset_name: currentDataset?.name || "Active Dataset",
           metrics: {
             record_count: currentDataset?.record_count ?? "unavailable",

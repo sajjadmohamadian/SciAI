@@ -154,12 +154,8 @@ export function FrontierDetectionStudio({
       const result: FrontierDetectionCombinedOutput = await res.json();
       setData(result);
 
-      if (result.burstDetection.bursts.length > 0 && !selectedBurst) {
-        setSelectedBurst(result.burstDetection.bursts[0]);
-      }
-      if (result.sleepingBeauties.beauties.length > 0 && !selectedBeauty) {
-        setSelectedBeauty(result.sleepingBeauties.beauties[0]);
-      }
+      setSelectedBurst(result.burstDetection.bursts[0] || null);
+      setSelectedBeauty(result.sleepingBeauties.beauties[0] || null);
     } catch (err: unknown) {
       console.error("Failed to fetch frontier detection data:", err);
       setError(

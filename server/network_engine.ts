@@ -417,7 +417,7 @@ export class ScientometricNetworkEngine {
 
         if (docRefs.size > 0) {
           for (const other of this.docs) {
-            if (other.id === doc.id) continue;
+            if (String(other.id) <= String(doc.id)) continue;
             const otherRefs = getDocRefs(other);
             if (otherRefs.size === 0) continue;
 
@@ -594,7 +594,7 @@ export class ScientometricNetworkEngine {
     const normFactor = (N - 1) * (N - 2);
     if (normFactor > 0) {
       for (let i = 0; i < N; i++) {
-        CB[i] = (CB[i] * 2) / normFactor;
+        CB[i] = CB[i] / normFactor;
       }
     }
 

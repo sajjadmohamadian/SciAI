@@ -883,12 +883,12 @@ function AdminUsers({ actorId, actorOrgId }: { actorId: string; actorOrgId: stri
                 onChange={(e) => setEmail(e.target.value)}
               />
               <Input
-                label="Temporary password (8+ characters)"
+                label="Temporary password (12+ characters)"
                 required
-                minLength={8}
+                minLength={12}
                 type="password"
                 autoComplete="new-password"
-                placeholder="Minimum 8 characters"
+                placeholder="Minimum 12 characters"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />

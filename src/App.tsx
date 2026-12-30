@@ -551,7 +551,7 @@ function WorkspaceApp() {
               />
             )}
 
-            {(false ||
+            {(activeTab === "entities" ||
               activeTab === "authors" ||
               activeTab === "sources" ||
               activeTab === "keywords") && (

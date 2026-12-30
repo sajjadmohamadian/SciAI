@@ -326,10 +326,8 @@ export function mapOrcidWorksToCanonical(
           : profile.affiliation
             ? [profile.affiliation]
             : [],
-      CR: Array.from({ length: Math.min(8, w.referenced_works_count || 0) }, (_, rIdx) =>
-        `Ref Author ${rIdx + 1}, ${Math.max(1980, pubYear - (rIdx * 2 + 1))}, Cited Source`
-      ),
-      country: countryList[0] || "Global",
+      CR: [],
+      country: countryList[0] || "",
     };
   });
 }

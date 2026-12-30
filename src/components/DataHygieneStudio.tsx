@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Dataset, DataHealthMetrics, PrismaAIReport, PrismaFlow, DatasetVersion } from "../types.js";
 import {
   ShieldCheck,
@@ -126,9 +126,9 @@ export function DataHygieneStudio({
         category: classified.category,
         badgeLabel: classified.badgeLabel,
         year: yearVal,
-        doi: String(doc?.DOI || doc?.doi || "?"),
+        doi: String(doc?.DOI || doc?.doi || "—"),
         citations: Number(doc?.TC ?? doc?.citations ?? 0) || 0,
-        venue: String(doc?.SO || doc?.source || "?"),
+        venue: String(doc?.SO || doc?.source || "—"),
       });
     }
 
@@ -247,14 +247,14 @@ export function DataHygieneStudio({
       if ((doc.authors && doc.authors.length > 0) || (doc.AU && doc.AU.length > 0)) withAuthors++;
       if (doc.year || doc.PY) withYear++;
       if (doc.source || doc.SO) withSource++;
-      if (doc.citations !== undefined || doc.TC !== undefined) withCitations++;
+      if ((typeof doc.citations === "number" && !Number.isNaN(doc.citations)) || (typeof doc.TC === "number" && !Number.isNaN(doc.TC))) withCitations++;
       if ((doc.references && doc.references.length > 0) || (doc.CR && doc.CR.length > 0)) withReferences++;
       if (doc.title || doc.TI) withTitle++;
       if ((doc.keywords && doc.keywords.length > 0) || (doc.DE && doc.DE.length > 0)) withKeywords++;
       if ((doc.affiliations && doc.affiliations.length > 0) || (doc.C1 && doc.C1.length > 0)) withAffiliations++;
       if (doc.abstract || doc.AB) withAbstract++;
       if (doc.doi || doc.DOI) withDoi++;
-      if (doc.categories || doc.SC) withCategories++;
+      if ((Array.isArray(doc.categories) ? doc.categories.length > 0 : Boolean(doc.categories)) || (Array.isArray(doc.SC) ? doc.SC.length > 0 : Boolean(doc.SC))) withCategories++;
 
       const sourceDb = doc.DB || doc.database || currentDataset?.source || "Primary Source";
       dbDist[sourceDb] = (dbDist[sourceDb] || 0) + 1;

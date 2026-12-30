@@ -57,6 +57,7 @@ export function computeGeographicCollaboration(
   datasetName: string
 ): GeoCollaborationOutput {
   const countryDocMap = new Map<string, BibliometricDocument[]>();
+  const internationalDocs = new Set<BibliometricDocument>();
   const countryPairMap = new Map<string, number>(); // "CountryA::CountryB" -> count
 
   let totalInternationalDocs = 0;
@@ -90,6 +91,7 @@ export function computeGeographicCollaboration(
     const isInternational = countryList.length > 1;
     if (isInternational) {
       totalInternationalDocs++;
+      internationalDocs.add(doc);
     }
 
     countryList.forEach((c) => {
@@ -134,10 +136,7 @@ export function computeGeographicCollaboration(
     // MCP vs SCP
     let mcpDocs = 0;
     countryDocs.forEach((d) => {
-      // Check if doc had other countries
-      const authors = d.authors || [];
-      const hasOther = authors.length > 1 && (countryPairMap.size > 0);
-      if (hasOther) {
+      if (internationalDocs.has(d)) {
         mcpDocs++;
       }
     });

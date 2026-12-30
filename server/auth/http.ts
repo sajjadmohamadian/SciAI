@@ -79,7 +79,8 @@ function setCookie(res: express.Response, token: string) {
   return csrf;
 }
 function clearCookie(res: express.Response) {
-  res.setHeader("Set-Cookie", ["sciai_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0", "sciai_csrf=; SameSite=Lax; Path=/; Max-Age=0"]);
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  res.setHeader("Set-Cookie", [`sciai_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`, `sciai_csrf=; SameSite=Lax; Path=/; Max-Age=0${secure}`]);
 }
 function errorResponse(res: express.Response, error: unknown) {
   const message = error instanceof Error ? error.message : "Account operation failed";
@@ -94,7 +95,11 @@ const rateLimit: express.RequestHandler = (req, res, next) => {
   for (const [key, bucket] of attempts) if (bucket.until <= now) attempts.delete(key);
   const key = req.socket.remoteAddress || "unknown";
   const bucket = attempts.get(key) || { count: 0, until: now + 15 * 60 * 1000 };
-  if (bucket.count >= 20 || (!attempts.has(key) && attempts.size >= 10000)) { res.setHeader("Retry-After", "900"); return res.status(429).json({ error: "Too many authentication attempts. Try again later." }); }
+  if (bucket.count >= 20) { res.setHeader("Retry-After", "900"); return res.status(429).json({ error: "Too many authentication attempts. Try again later." }); }
+  if (!attempts.has(key) && attempts.size >= 10000) {
+    const oldestKey = attempts.keys().next().value;
+    if (oldestKey !== undefined) attempts.delete(oldestKey);
+  }
   bucket.count++; attempts.set(key, bucket); next();
 };
 const checkOrigin: express.RequestHandler = (req, res, next) => originAllowed(req) ? next() : res.status(403).json({ error: "Request origin is not allowed" });
@@ -130,8 +135,13 @@ export function createAuthRouter(): express.Router {
     }
     const now = Date.now();
     for (const [k, exp] of oauthStates) if (exp <= now) oauthStates.delete(k);
+    if (oauthStates.size >= 1000) {
+      return res.redirect("/?orcid_error=Too+many+pending+ORCID+sign-in+requests.+Please+try+again+shortly.");
+    }
     const state = randomBytes(20).toString("base64url");
     oauthStates.set(state, now + 10 * 60 * 1000);
+    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+    res.setHeader("Set-Cookie", `sciai_oauth_state=${encodeURIComponent(state)}; HttpOnly; SameSite=Lax; Path=/api/auth/orcid/callback; Max-Age=600${secure}`);
     res.redirect(buildOrcidAuthorizeUrl(state));
   });
 
@@ -139,7 +149,11 @@ export function createAuthRouter(): express.Router {
     try {
       const code = typeof req.query.code === "string" ? req.query.code : "";
       const state = typeof req.query.state === "string" ? req.query.state : "";
-      if (!code || !state || !oauthStates.has(state)) {
+      const stateCookieMatch = (req.headers.cookie || "").match(/(?:^|;\s*)sciai_oauth_state=([^;]+)/);
+      const cookieState = stateCookieMatch ? decodeURIComponent(stateCookieMatch[1]) : "";
+      const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+      res.setHeader("Set-Cookie", `sciai_oauth_state=; HttpOnly; SameSite=Lax; Path=/api/auth/orcid/callback; Max-Age=0${secure}`);
+      if (!code || !state || !cookieState || !equal(state, cookieState) || !oauthStates.has(state)) {
         return res.redirect("/?orcid_error=Invalid+or+expired+ORCID+authorization+state");
       }
       oauthStates.delete(state);

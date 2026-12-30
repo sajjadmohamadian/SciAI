@@ -8,7 +8,6 @@ import {
   Tooltip,
   ResponsiveContainer,
   CartesianGrid,
-  LineChart,
   Line,
   AreaChart,
   Area,
@@ -40,7 +39,6 @@ import {
   Info,
   AlertCircle,
   Clock,
-  TrendingUp,
 } from "lucide-react";
 import { ResultRecord } from "../types.js";
 
@@ -999,10 +997,10 @@ export function VisualizerChart({ capabilityId, records }: VisualizerProps) {
 
     // Productivity (X = Documents) vs Impact (Y = h-index), Bubble Size = Total Citations
     const scatterData = records.slice(0, 30).map((r) => {
-      const documents = Math.max(1, Number(r.documents || r.count || r.h_index || 1));
+      const documents = Math.max(0, Number(r.documents ?? r.count ?? 0));
       const hIndex = Number(r.h_index || 0);
       const gIndex = Number(r.g_index || 0);
-      const citations = Number(r.total_citations || hIndex * 5);
+      const citations = Number(r.total_citations ?? 0);
       const mQuot = Number(r.m_quotient || 0);
       const author = String(r.author || "Author");
 
@@ -1699,8 +1697,8 @@ export function VisualizerChart({ capabilityId, records }: VisualizerProps) {
             (String(r.source_period) === period && String(r.source_theme) === theme) ||
             (String(r.target_period) === period && String(r.target_theme) === theme)
         );
-        const inclusionScore = matched.reduce((acc, m) => acc + Number(m.inclusion_index || 0.5), 0);
-        point[theme] = Number(inclusionScore.toFixed(2)) || 0.2;
+        const inclusionScore = matched.reduce((acc, m) => acc + Number(m.inclusion_index ?? 0), 0);
+        point[theme] = Number(inclusionScore.toFixed(2));
       });
       return point;
     });

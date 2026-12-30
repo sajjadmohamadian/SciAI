@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Analysis, ResultRecord } from "../types.js";
 import { AlertBanner, Button, Card, EmptyState, StatusBadge } from "./CommonUI.js";
 import { VisualizerChart } from "./VisualizerChart.js";
@@ -27,6 +27,13 @@ export function AnalysisResultPanel({ analysis }: Props) {
     analysis?.result?.ai_interpretation || null
   );
   const visualRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setAiInsight(analysis?.result?.ai_interpretation || null);
+    setAiError(null);
+    setAiIsPartial(false);
+    setIsGeneratingAi(false);
+  }, [analysis?.id, analysis?.result?.ai_interpretation]);
 
   if (!analysis) return null;
 

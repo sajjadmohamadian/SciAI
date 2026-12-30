@@ -194,7 +194,7 @@ export function Sidebar({
   }, []);
 
   const displayName = useMemo(() => {
-    const rawEmail = user?.email || "sajjad.mohammadian@gmail.com";
+    const rawEmail = user?.email || "";
     const localPart = rawEmail.split("@")[0] || "Researcher";
     return localPart
       .replace(/[._-]+/g, " ")
@@ -362,7 +362,7 @@ export function Sidebar({
               )}
             </div>
 
-            {user?.role === "admin" && (
+            {(isAdmin || user?.role === "admin") && (
               <button
                 type="button"
                 onClick={() => {

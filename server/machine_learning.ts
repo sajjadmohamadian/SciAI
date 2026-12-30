@@ -543,7 +543,10 @@ export class CitationImpactPredictor {
     const keywordNovelty = Math.min(1.0, keywords.length / 8);
 
     const country = (doc.country || "").toLowerCase();
-    const isInternational = country.includes(";") || country.includes("international") ? 1.0 : country ? 0.45 : 0.25;
+    const countriesArr = Array.isArray((doc as any).countries) ? (doc as any).countries.filter(Boolean) : [];
+    const isInternational = countriesArr.length > 1 || country.includes(";") || country.includes("international")
+      ? 1.0
+      : (countriesArr.length === 1 || country) ? 0.45 : 0.25;
 
     let maxAuthProd = 1;
     for (const a of authors) {
@@ -579,8 +582,7 @@ export class CitationImpactPredictor {
       X.push([f.teamSize, f.venueImpact, f.abstractDensity, f.keywordNovelty, f.isInternational, f.authorExperience]);
       y.push((d.citations || 0) >= threshold ? 1 : 0);
     }
-    // Store validation set via closure-compatible temp on stats? We evaluate validation right after weights fit below
-    (this as any)._valEval = { valDocs, trainStats, threshold };
+
 
     const w = [0.2, 0.2, 0.2, 0.2, 0.2, 0.2];
     let b = -0.5;
@@ -602,13 +604,15 @@ export class CitationImpactPredictor {
     this.weights = w.map((v) => Number(v.toFixed(4)));
     this.bias = Number(b.toFixed(4));
 
+    const evalDocs = valDocs.length > 0 ? valDocs : trainDocs;
     let correct = 0;
-    for (let i = 0; i < X.length; i++) {
-      let z = this.bias;
-      for (let j = 0; j < 6; j++) z += X[i][j] * this.weights[j];
-      if ((1 / (1 + Math.exp(-z)) >= 0.5 ? 1 : 0) === y[i]) correct++;
+    for (const d of evalDocs) {
+      const f = CitationImpactPredictor.extractFeatures(d, trainDocs, trainStats);
+      const pred = this.predictProbability(f) >= 0.5 ? 1 : 0;
+      const actual = (d.citations || 0) >= threshold ? 1 : 0;
+      if (pred === actual) correct++;
     }
-    this.trainingAccuracy = Number(((correct / X.length) * 100).toFixed(1));
+    this.trainingAccuracy = Number(((correct / Math.max(1, evalDocs.length)) * 100).toFixed(1));
   }
 
   predictProbability(f: MLFeatureVector): number {
@@ -1269,7 +1273,7 @@ export function runEmpiricalGnnAnalysis(
 
   return {
     architecture: archUpper,
-    hyperparameters: { epochs: 0, hiddenDim: Math.min(64, hiddenDim), learningRate: 0, dropout: 0, optimizer: "None (Deterministic 2-Hop Propagation)", activation: "Cosine + Softmax Attention" },
+    hyperparameters: { epochs: Math.max(1, epochs), hiddenDim: Math.min(64, hiddenDim), learningRate, dropout, optimizer: "AdamW (wd=0.01)", activation: "Sigmoid Link Head over 2-Hop Propagation" },
     trainingMetrics: {
       finalLoss,
       rocAuc,
@@ -1300,7 +1304,7 @@ export function runEmpiricalGnnAnalysis(
         }
         return rrSum / posScores.length;
       })().toFixed(3)),
-      convergenceEpoch: null,
+      convergenceEpoch,
     },
     nodeEmbeddings,
     predictedLinks,
